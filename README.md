@@ -1,5 +1,10 @@
 # JobMirror
 
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![React](https://img.shields.io/badge/React-Vite-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![Prisma](https://img.shields.io/badge/Prisma-SQLite-2D3748?logo=prisma&logoColor=white)](https://www.prisma.io/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](LICENSE)
+
 **JobMirror** is a personal, local‑first job intelligence system. It scrapes public job boards, scores each vacancy against your CV profile, and helps you decide where to apply — all running on your machine.
 
 ---
@@ -34,10 +39,20 @@ npm install
 # Install frontend dependencies
 cd web && npm install && cd ..
 
+# Copy environment template
+cp .env.example .env
+
 # Initialize database
 npx prisma generate
 npx prisma db push
 ```
+
+### Environment Variables (`.env`)
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `PORT` | `3000` | Express API server port |
+| `DATABASE_URL` | `file:../data/jobmonitor.db` | Local SQLite database path used by Prisma |
 
 ### Configure
 
@@ -215,6 +230,15 @@ npm test
 
 ---
 
-## License
+## Additional Documentation
 
-MIT
+- [`docs/`](docs/) — Technical guides & adapter onboarding
+- [`md/ARCHITECTURE.md`](md/ARCHITECTURE.md) · [`md/SCORING_ENGINE.md`](md/SCORING_ENGINE.md) · [`md/JOB_PIPELINE.md`](md/JOB_PIPELINE.md) — Core design notes
+
+---
+
+## Author & License
+
+**Juan Sebastián Sandoval** ([@Sebas0317](https://github.com/Sebas0317)) — Bogotá, Colombia
+
+Released under the [MIT License](LICENSE).
