@@ -4,11 +4,6 @@ module.exports = {
   testEnvironment: 'node',
   moduleFileExtensions: ['ts', 'js', 'json', 'node'],
   testMatch: ['**/tests/**/*.test.ts'],
-  globals: {
-    'ts-jest': {
-      useESM: true,
-    },
-  },
   transform: {
     '^.+\\.tsx?$': ['ts-jest', { useESM: true }],
   },

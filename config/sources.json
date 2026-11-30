@@ -1,33 +1,60 @@
 {
   "maxAgeDays": 7,
-  "latestCount": 50,
+  "latestCount": 80,
   "computrabajo": {
     "enabled": true,
     "city": "bogota-dc",
-    "pages": 3
+    "pages": 2
   },
   "elempleo": {
     "enabled": true,
     "city": "bogota",
-    "pages": 3
-  },
-  "indeed": {
-    "enabled": false,
-    "city": "Bogota",
-    "keywords": [],
-    "pages": 1,
-    "note": "Bloqueado por Cloudflare anti-bot. Requiere Puppeteer/Playwright."
-  },
-  "linkedin": {
-    "enabled": false,
-    "city": "Bogota",
-    "keywords": ["Data Analyst", "BI Analyst"],
-    "pages": 1
+    "pages": 2
   },
   "magneto": {
     "enabled": true,
     "city": "Bogota",
     "keywords": [],
     "pages": 2
+  },
+  "getonbrd": {
+    "enabled": true,
+    "city": "Colombia",
+    "keywords": ["colombia"],
+    "pages": 2
+  },
+  "michaelpage": {
+    "enabled": true,
+    "city": "Colombia",
+    "keywords": [],
+    "pages": 1
+  },
+  "talent": {
+    "enabled": true,
+    "city": "Bogotá",
+    "keywords": ["analista"],
+    "pages": 2
+  },
+  "google_jobs": {
+    "enabled": true,
+    "city": "Bogota",
+    "keywords": ["analista de datos"],
+    "pages": 1,
+    "minIntervalMinutes": 180,
+    "note": "Requiere SERPAPI_API_KEY en .env (agrega LinkedIn, Indeed, Bancolombia, Rappi, etc.). En auto-scan corre cada 3h para cuidar cuota."
+  },
+  "indeed": {
+    "enabled": false,
+    "city": "Bogota",
+    "keywords": [],
+    "pages": 1,
+    "note": "Bloqueado por Cloudflare anti-bot. Usar google_jobs (SerpApi) o Playwright."
+  },
+  "linkedin": {
+    "enabled": false,
+    "city": "Bogota",
+    "keywords": ["Data Analyst", "BI Analyst"],
+    "pages": 1,
+    "note": "Requiere login/anti-bot. Usar google_jobs (SerpApi) para cubrir LinkedIn."
   }
 }

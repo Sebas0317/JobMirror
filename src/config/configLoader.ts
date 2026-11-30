@@ -11,7 +11,6 @@ export async function loadConfig<T>(fileName: string): Promise<T> {
   return JSON.parse(raw) as T;
 }
 
-/** Types for the two configuration files */
 export interface SourceConfig {
   enabled: boolean;
   city?: string;
@@ -20,11 +19,13 @@ export interface SourceConfig {
   [key: string]: unknown;
 }
 
-export interface Sources {
-  [key: string]: SourceConfig;
+export interface SourcesConfig {
+  maxAgeDays?: number;
+  latestCount?: number;
+  [key: string]: SourceConfig | number | undefined;
 }
 
 /** Helper wrapper to load the source configs */
-export async function loadSources(): Promise<Record<string, any>> {
-  return loadConfig<Record<string, any>>('sources.json');
+export async function loadSources(): Promise<SourcesConfig> {
+  return loadConfig<SourcesConfig>('sources.json');
 }

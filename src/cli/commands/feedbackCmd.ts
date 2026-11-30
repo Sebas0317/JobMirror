@@ -1,7 +1,5 @@
-import { PrismaClient } from '@prisma/client';
-import { bold, dim, green, red, cyan, divider } from '../renderer.ts';
-
-const prisma = new PrismaClient();
+import { prisma } from '../../db/prisma.ts';
+import { green, red } from '../renderer.ts';
 
 const VALID_STATUSES = ['INTERESTED', 'DISCARDED', 'APPLIED'];
 
@@ -12,7 +10,12 @@ export async function feedbackCmd(id: string, status: string) {
     return;
   }
 
-  const vacancyId = parseInt(id);
+  const vacancyId = Number(id);
+  if (!Number.isInteger(vacancyId) || vacancyId <= 0) {
+    console.log(red(`ID inválido: ${id}`));
+    return;
+  }
+
   const vacancy = await prisma.vacancy.findUnique({ where: { id: vacancyId } });
   if (!vacancy) {
     console.log(red(`Vacante ${id} no encontrada`));
@@ -27,5 +30,4 @@ export async function feedbackCmd(id: string, status: string) {
   }
 
   console.log(green(`✓ Feedback guardado: ${vacancy.title} → ${upper}`));
-  await prisma.$disconnect();
 }

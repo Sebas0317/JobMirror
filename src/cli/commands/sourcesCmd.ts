@@ -1,23 +1,28 @@
 import { readFile, writeFile } from 'fs/promises';
 import { join } from 'path';
-import { bold, dim, green, red, cyan, table, divider } from '../renderer.ts';
+import { bold, dim, green, red, table, divider } from '../renderer.ts';
 
-interface Sources {
-  [key: string]: {
-    enabled: boolean;
-    city?: string;
-    keywords?: string[];
-    pages?: number;
-  };
+interface SourceEntry {
+  enabled: boolean;
+  city?: string;
+  keywords?: string[];
+  pages?: number;
+  note?: string;
 }
+
+type SourcesFile = Record<string, SourceEntry | number | string | boolean>;
 
 const configPath = join(process.cwd(), 'config', 'sources.json');
 
-async function loadSources(): Promise<Sources> {
-  return JSON.parse(await readFile(configPath, 'utf-8'));
+function isSourceEntry(value: unknown): value is SourceEntry {
+  return typeof value === 'object' && value !== null && 'enabled' in value;
 }
 
-async function saveSources(sources: Sources): Promise<void> {
+async function loadSources(): Promise<SourcesFile> {
+  return JSON.parse(await readFile(configPath, 'utf-8')) as SourcesFile;
+}
+
+async function saveSources(sources: SourcesFile): Promise<void> {
   await writeFile(configPath, JSON.stringify(sources, null, 2) + '\n');
 }
 
@@ -45,16 +50,18 @@ export async function sourcesCmd(args: string[]) {
 
 async function listSources() {
   const sources = await loadSources();
-  console.log(`\n${bold('JOB MONITOR — SOURCES')}`);
+  console.log(`\n${bold('JOBMIRROR — SOURCES')}`);
   console.log(divider());
   console.log(`  ${dim('Config:')} config/sources.json\n`);
 
-  const rows = Object.entries(sources).map(([name, cfg]) => [
-    name.padEnd(16),
-    cfg.enabled ? green('✓ enabled') : red('✗ disabled'),
-    (cfg.city ?? '—').padEnd(14),
-    (cfg.keywords?.join(', ') || '—'),
-  ]);
+  const rows = Object.entries(sources)
+    .filter((entry): entry is [string, SourceEntry] => isSourceEntry(entry[1]))
+    .map(([name, cfg]) => [
+      name,
+      cfg.enabled ? green('✓ enabled') : red('✗ disabled'),
+      cfg.city ?? '—',
+      cfg.keywords?.join(', ') || '—',
+    ]);
 
   console.log(table(['Fuente', 'Estado', 'Ciudad', 'Keywords'], rows));
   console.log(divider());
@@ -64,12 +71,16 @@ async function listSources() {
 
 async function toggleSource(name: string, enable: boolean) {
   const sources = await loadSources();
-  if (!(name in sources)) {
+  const entry = sources[name];
+  if (!isSourceEntry(entry)) {
+    const available = Object.entries(sources)
+      .filter(([, v]) => isSourceEntry(v))
+      .map(([k]) => k);
     console.log(red(`Fuente desconocida: ${name}`));
-    console.log(dim('Disponibles: ' + Object.keys(sources).join(', ')));
+    console.log(dim('Disponibles: ' + available.join(', ')));
     return;
   }
-  sources[name].enabled = enable;
+  entry.enabled = enable;
   await saveSources(sources);
   console.log(enable ? green(`✓ ${name} habilitado`) : red(`✗ ${name} deshabilitado`));
 }

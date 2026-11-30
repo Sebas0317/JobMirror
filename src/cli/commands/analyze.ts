@@ -1,12 +1,35 @@
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../../db/prisma.ts';
 import { getRecommendation, classifyMatch, getCareerPath } from '../../core/recommendationEngine.ts';
 import { bold, dim, green, red, yellow, cyan, divider, scoreColor, recommendationBadge, matchTypeBadge } from '../renderer.ts';
 
-const prisma = new PrismaClient();
+function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function formatAge(date: Date): string {
+  const diff = Math.max(0, Date.now() - date.getTime());
+  const min = Math.floor(diff / 60000);
+  const hrs = Math.floor(min / 60);
+  const days = Math.floor(hrs / 24);
+  if (days > 0) return `${days}d`;
+  if (hrs > 0) return `${hrs}h`;
+  return `${min}min`;
+}
 
 export async function analyze(id: string) {
+  const numericId = Number(id);
+  if (!Number.isInteger(numericId) || numericId <= 0) {
+    console.log(red(`ID inválido: ${id}`));
+    return;
+  }
+
   const vacancy = await prisma.vacancy.findUnique({
-    where: { id: parseInt(id) },
+    where: { id: numericId },
     include: { feedbacks: true },
   });
 
@@ -16,23 +39,19 @@ export async function analyze(id: string) {
   }
 
   const profile = await prisma.profile.findFirst();
-  const profileSkills: { name: string; rating: number }[] = profile
-    ? JSON.parse(profile.skills) : [];
+  const profileSkills = safeJsonParse<{ name: string; rating: number }[]>(profile?.skills, []);
   const profileSeniority = profile?.seniority ?? 'junior';
-  const avoidKeywords: string[] = profile
-    ? JSON.parse(profile.avoidKeywords || '[]') : [];
-  const targetRoles: string[] = profile
-    ? JSON.parse(profile.targetRoles || '[]') : [];
-  const searchMode = (profile as any)?.searchMode ?? 'busqueda_activa';
+  const avoidKeywords = safeJsonParse<string[]>(profile?.avoidKeywords, []);
+  const targetRoles = safeJsonParse<string[]>(profile?.targetRoles, []);
+  const searchMode = profile?.searchMode ?? 'busqueda_activa';
 
   const rec = getRecommendation(vacancy, profileSkills, profileSeniority, avoidKeywords, targetRoles, searchMode);
   const mtype = classifyMatch(vacancy, targetRoles);
   const careerPath = getCareerPath(targetRoles, mtype);
-  const skillsExtracted: string[] = vacancy.skillsExtracted
-    ? JSON.parse(vacancy.skillsExtracted) : [];
+  const skillsExtracted = safeJsonParse<string[]>(vacancy.skillsExtracted, []);
   const feedback = vacancy.feedbacks?.[0];
 
-  console.log(`\n${bold('JOB MONITOR — ANÁLISIS')} ${dim('#' + id)}`);
+  console.log(`\n${bold('JOBMIRROR — ANÁLISIS')} ${dim('#' + id)}`);
   console.log(divider());
 
   console.log(`  ${bold(vacancy.title)}`);
@@ -42,12 +61,7 @@ export async function analyze(id: string) {
   console.log(`  ${dim('Tipo:')}      ${matchTypeBadge(mtype)}`);
   const pubDate = vacancy.publishedAt ?? vacancy.createdAt;
   if (pubDate) {
-    const diff = Date.now() - new Date(pubDate).getTime();
-    const min = Math.floor(diff / 60000);
-    const hrs = Math.floor(min / 60);
-    const days = Math.floor(hrs / 24);
-    const ago = days > 0 ? `${days}d` : hrs > 0 ? `${hrs}h` : `${min}min`;
-    console.log(`  ${dim('Publicado:')} Hace ${ago}`);
+    console.log(`  ${dim('Publicado:')} Hace ${formatAge(new Date(pubDate))}`);
   }
   console.log();
 
@@ -59,22 +73,22 @@ export async function analyze(id: string) {
   console.log(`    ${cyan('→')} ${careerPath.join(` ${cyan('→')} `)}`);
   console.log();
 
-  if (vacancy.compatibility != null) {
+  if (vacancy.compatibility !== null && vacancy.compatibility !== undefined) {
     console.log(`  ${dim('Skills Match:')}     ${vacancy.compatibility.toFixed(1)}%`);
   }
-  if (vacancy.growth != null) {
+  if (vacancy.growth !== null && vacancy.growth !== undefined) {
     console.log(`  ${dim('Crecimiento:')}      ${vacancy.growth}/100`);
   }
-  if (vacancy.strategic != null) {
+  if (vacancy.strategic !== null && vacancy.strategic !== undefined) {
     console.log(`  ${dim('Valor Estrat.:')}    ${vacancy.strategic}/100`);
   }
   console.log(`  ${dim('Modo:')}             ${searchMode === 'busqueda_activa' ? cyan('Búsqueda Activa') : yellow('Carrera Ideal')}`);
   console.log();
 
   if (skillsExtracted.length > 0) {
-    const profileSkillNames = profileSkills.map(s => s.name.toLowerCase());
-    const matched = skillsExtracted.filter(s => profileSkillNames.includes(s.toLowerCase()));
-    const missing = skillsExtracted.filter(s => !profileSkillNames.includes(s.toLowerCase()));
+    const profileSkillNames = new Set(profileSkills.map(s => s.name.toLowerCase()));
+    const matched = skillsExtracted.filter(s => profileSkillNames.has(s.toLowerCase()));
+    const missing = skillsExtracted.filter(s => !profileSkillNames.has(s.toLowerCase()));
 
     console.log(`  ${bold('FORTALEZAS')} ${green('✓')}`);
     for (const s of matched) {
@@ -112,6 +126,4 @@ export async function analyze(id: string) {
   }
   console.log(divider());
   console.log(dim('job-monitor feedback ' + id + ' INTERESTED|DISCARDED|APPLIED'));
-
-  await prisma.$disconnect();
 }

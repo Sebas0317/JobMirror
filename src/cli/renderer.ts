@@ -1,3 +1,18 @@
+const ANSI_REGEX = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
+
+function stripAnsi(text: string): string {
+  return text.replace(ANSI_REGEX, '');
+}
+
+function visibleLength(text: string): number {
+  return stripAnsi(text).length;
+}
+
+function padEndVisible(text: string, width: number): string {
+  const pad = Math.max(0, width - visibleLength(text));
+  return text + ' '.repeat(pad);
+}
+
 export function bold(text: string): string {
   return `\x1b[1m${text}\x1b[0m`;
 }
@@ -59,13 +74,13 @@ export function matchTypeBadge(type: string): string {
 export function table(headers: string[], rows: string[][]): string {
   if (rows.length === 0) return dim('  (empty)');
   const colWidths = headers.map((h, i) =>
-    Math.max(h.length, ...rows.map(r => (r[i] || '').length))
+    Math.max(visibleLength(h), ...rows.map(r => visibleLength(r[i] || '')))
   );
-  const sep = '  ' + headers.map((h, i) => '─'.repeat(colWidths[i])).join('─┬─') + '─';
-  let out = `  ${headers.map((h, i) => h.padEnd(colWidths[i])).join(' │ ')}\n`;
+  const sep = '  ' + colWidths.map(w => '─'.repeat(w)).join('─┬─') + '─';
+  let out = `  ${headers.map((h, i) => padEndVisible(h, colWidths[i])).join(' │ ')}\n`;
   out += sep + '\n';
   for (const row of rows) {
-    out += `  ${row.map((c, i) => (c || '').padEnd(colWidths[i])).join(' │ ')}\n`;
+    out += `  ${row.map((c, i) => padEndVisible(c || '', colWidths[i])).join(' │ ')}\n`;
   }
   return out;
 }

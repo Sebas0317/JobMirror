@@ -145,8 +145,10 @@ tr:hover td { background: #f8fafc; }
   padding: 4px 12px;
   border: 1px solid var(--border);
   border-radius: 999px;
+  font-family: inherit;
   font-size: 12px;
   font-weight: 500;
+  color: var(--text);
   cursor: pointer;
   background: var(--surface);
   transition: var(--transition);
@@ -205,3 +207,21 @@ tr:hover td { background: #f8fafc; }
 .justify-center { justify-content: center; }
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 768px) { .grid-2 { grid-template-columns: 1fr; } }
+
+/* Real-time live indicators */
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+  display: inline-block;
+  animation: livePulse 1.8s ease-in-out infinite;
+}
+@keyframes livePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.85); }
+}
+.row-new td {
+  background: #eff6ff;
+  transition: background 0.6s ease;
+}

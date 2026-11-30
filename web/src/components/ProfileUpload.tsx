@@ -1,11 +1,12 @@
-import React, { useState, useRef } from 'react';
+import { useState, useRef } from 'react';
 import axios from 'axios';
 import { Link, useNavigate } from 'react-router-dom';
+import type { SkillEntry } from '../models/types';
 
 interface ProfilePreview {
   name: string;
   seniority: string;
-  skills: { name: string; rating: number }[];
+  skills: SkillEntry[];
   experience: number;
   targetRoles: string[];
   education?: string;
@@ -13,8 +14,14 @@ interface ProfilePreview {
   avoidKeywords: string[];
 }
 
+function getApiErrorMessage(err: unknown, fallback: string): string {
+  if (axios.isAxiosError<{ error?: string }>(err)) {
+    return err.response?.data?.error || fallback;
+  }
+  return fallback;
+}
+
 export default function ProfileUpload() {
-  const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ProfilePreview | null>(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -25,18 +32,20 @@ export default function ProfileUpload() {
   const navigate = useNavigate();
 
   const handleUpload = async (f: File) => {
-    if (!f.name.endsWith('.pdf')) { setError('Solo archivos PDF'); return; }
-    setFile(f);
+    if (!f.name.toLowerCase().endsWith('.pdf')) {
+      setError('Solo archivos PDF');
+      return;
+    }
     setError('');
     setUploading(true);
     const form = new FormData();
     form.append('cv', f);
     try {
-      const res = await axios.post('/api/profile/upload', form);
+      const res = await axios.post<{ preview: ProfilePreview; filePath: string }>('/api/profile/upload', form);
       setPreview(res.data.preview);
       setFilePath(res.data.filePath);
-    } catch (e: any) {
-      setError(e.response?.data?.error || 'Error al procesar el CV');
+    } catch (err: unknown) {
+      setError(getApiErrorMessage(err, 'Error al procesar el CV'));
     } finally {
       setUploading(false);
     }
@@ -48,8 +57,8 @@ export default function ProfileUpload() {
     try {
       await axios.post('/api/profile/save', { ...preview, cvPath: filePath });
       navigate('/profile');
-    } catch (e: any) {
-      setError(e.response?.data?.error || 'Error al guardar');
+    } catch (err: unknown) {
+      setError(getApiErrorMessage(err, 'Error al guardar'));
     } finally {
       setSaving(false);
     }
@@ -58,7 +67,7 @@ export default function ProfileUpload() {
   return (
     <div style={{ maxWidth: 640, margin: '0 auto' }}>
       <Link to="/profile" style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 4, marginBottom: 16, color: 'var(--text-secondary)' }}>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="15 18 9 12 15 6"/></svg>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="15 18 9 12 15 6" /></svg>
         Volver al perfil
       </Link>
 
@@ -80,11 +89,16 @@ export default function ProfileUpload() {
               transition: 'all .2s',
             }}
           >
-            <input ref={fileRef} type="file" accept=".pdf" style={{ display: 'none' }}
-              onChange={(e) => e.target.files?.[0] && handleUpload(e.target.files[0])} />
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".pdf"
+              style={{ display: 'none' }}
+              onChange={(e) => e.target.files?.[0] && handleUpload(e.target.files[0])}
+            />
             <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke={dragOver ? 'var(--primary)' : 'var(--text-secondary)'} strokeWidth="1.5" style={{ marginBottom: 12 }}>
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-              <polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/>
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+              <polyline points="14 2 14 8 20 8" /><line x1="12" y1="18" x2="12" y2="12" /><line x1="9" y1="15" x2="15" y2="15" />
             </svg>
             <p style={{ fontSize: 15, fontWeight: 600, color: dragOver ? 'var(--primary)' : 'var(--text)' }}>
               {dragOver ? 'Suelta tu CV aquí' : 'Arrastra tu CV o haz clic'}
@@ -146,10 +160,10 @@ export default function ProfileUpload() {
           </div>
 
           <div className="flex gap-2">
-            <button className="btn btn-primary" onClick={handleSave} disabled={saving}>
+            <button type="button" className="btn btn-primary" onClick={handleSave} disabled={saving}>
               {saving ? 'Guardando…' : 'Guardar Perfil'}
             </button>
-            <button className="btn" onClick={() => { setPreview(null); setFile(null); }}>Cancelar</button>
+            <button type="button" className="btn" onClick={() => { setPreview(null); setError(''); }}>Cancelar</button>
           </div>
         </div>
       )}

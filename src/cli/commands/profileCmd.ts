@@ -1,10 +1,17 @@
 import { existsSync } from 'fs';
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../../db/prisma.ts';
 import { parseCV } from '../../core/profileParser.ts';
 import { bold, dim, green, red, yellow, cyan, table, divider } from '../renderer.ts';
 import type { SkillEntry } from '../../models/Profile.ts';
 
-const prisma = new PrismaClient();
+function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
 
 export async function profileCmd(args: string[]) {
   const sub = args[0];
@@ -39,12 +46,12 @@ async function showProfile() {
     return;
   }
 
-  const skills: SkillEntry[] = JSON.parse(profile.skills);
-  const targetRoles: string[] = JSON.parse(profile.targetRoles || '[]');
-  const locations: string[] = JSON.parse(profile.preferredLocations || '[]');
-  const avoid: string[] = JSON.parse(profile.avoidKeywords || '[]');
+  const skills = safeJsonParse<SkillEntry[]>(profile.skills, []);
+  const targetRoles = safeJsonParse<string[]>(profile.targetRoles, []);
+  const locations = safeJsonParse<string[]>(profile.preferredLocations, []);
+  const avoid = safeJsonParse<string[]>(profile.avoidKeywords, []);
 
-  console.log(`\n${bold('JOB MONITOR — PROFILE')}`);
+  console.log(`\n${bold('JOBMIRROR — PROFILE')}`);
   console.log(divider());
   console.log(`  ${dim('Nombre:')}     ${profile.name}`);
   console.log(`  ${dim('Seniority:')}  ${profile.seniority}`);
@@ -54,43 +61,45 @@ async function showProfile() {
 
   if (skills.length > 0) {
     console.log(`  ${bold('SKILLS')}`);
-    const rows = skills
+    const rows = [...skills]
       .sort((a, b) => b.rating - a.rating)
-      .map(s => [s.name, '█'.repeat(Math.round(s.rating / 2)) + dim('░'.repeat(5 - Math.round(s.rating / 2))), `${s.rating}/10`]);
+      .map(s => {
+        const filled = Math.max(0, Math.min(5, Math.round(s.rating / 2)));
+        return [s.name, '█'.repeat(filled) + dim('░'.repeat(5 - filled)), `${s.rating}/10`];
+      });
     console.log(table(['Skill', 'Nivel', 'Rating'], rows));
     console.log();
   }
 
   if (targetRoles.length > 0) {
     console.log(`  ${bold('ROLES OBJETIVO')}`);
-    targetRoles.forEach(r => console.log(`    • ${r}`));
+    for (const r of targetRoles) console.log(`    • ${r}`);
     console.log();
   }
 
   if (locations.length > 0) {
     console.log(`  ${bold('UBICACIONES')}`);
-    locations.forEach(l => console.log(`    • ${l}`));
+    for (const l of locations) console.log(`    • ${l}`);
     console.log();
   }
 
   if (avoid.length > 0) {
     console.log(`  ${bold('EVITAR')}`);
-    avoid.forEach(k => console.log(`    ✗ ${k}`));
+    for (const k of avoid) console.log(`    ✗ ${k}`);
     console.log();
   }
 
   console.log(`  ${bold('MODO BÚSQUEDA')}`);
-  const searchMode = (profile as any).searchMode ?? 'busqueda_activa';
+  const searchMode = profile.searchMode ?? 'busqueda_activa';
   console.log(`    ${searchMode === 'busqueda_activa' ? cyan('Búsqueda Activa') : yellow('Carrera Ideal')}`);
   console.log();
 
   console.log(divider());
   console.log(dim('Para actualizar: job-monitor profile upload <nuevo-cv.pdf>'));
-  await prisma.$disconnect();
 }
 
 async function uploadCV(filePath: string) {
-  console.log(`\n${bold('JOB MONITOR — PROFILE UPLOAD')}`);
+  console.log(`\n${bold('JOBMIRROR — PROFILE UPLOAD')}`);
   console.log(divider());
   console.log(`  ${dim('Leyendo CV:')} ${filePath}`);
 
@@ -110,7 +119,7 @@ async function uploadCV(filePath: string) {
       const rows = parsed.skills.map(s => [s.name, `${s.rating}/10`]);
       console.log(table(['Skill', 'Rating'], rows));
     }
-    console.log(`  ${dim('Modo:')} ${(parsed as any).searchMode === 'carrera_ideal' ? yellow('Carrera Ideal') : cyan('Búsqueda Activa')}`);
+    console.log(`  ${dim('Modo:')} ${parsed.searchMode === 'carrera_ideal' ? yellow('Carrera Ideal') : cyan('Búsqueda Activa')}`);
     console.log();
 
     const existing = await prisma.profile.findFirst();
@@ -124,7 +133,7 @@ async function uploadCV(filePath: string) {
       avoidKeywords: JSON.stringify(parsed.avoidKeywords ?? []),
       education: parsed.education ?? existing?.education ?? null,
       cvPath: filePath,
-      searchMode: (parsed as any).searchMode ?? existing?.searchMode ?? 'busqueda_activa',
+      searchMode: parsed.searchMode ?? existing?.searchMode ?? 'busqueda_activa',
     };
 
     if (existing) {
@@ -137,8 +146,8 @@ async function uploadCV(filePath: string) {
 
     console.log(divider());
     console.log(dim('Corre job-monitor profile show para ver el perfil completo'));
-  } catch (err: any) {
-    console.log(red('Error al procesar CV:'), err.message);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.log(red('Error al procesar CV:'), message);
   }
-  await prisma.$disconnect();
 }

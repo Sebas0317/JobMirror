@@ -6,9 +6,17 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -26,14 +34,19 @@ jobs:
         working-directory: web
         run: npm ci
 
-      - name: Lint & TypeCheck (backend)
-        run: |
-          npm run lint || echo "No lint script"
-          npx tsc --noEmit
+      - name: Generate Prisma client
+        env:
+          DATABASE_URL: file:../data/jobmonitor.db
+        run: npx prisma generate
+
+      - name: Lint (Biome)
+        run: npm run lint
+
+      - name: TypeCheck (backend & frontend)
+        run: npm run typecheck
 
       - name: Run unit tests
         run: npm test
 
       - name: Build frontend
-        working-directory: web
-        run: npm run build
+        run: npm run build:web

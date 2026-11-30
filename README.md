@@ -1,244 +1,222 @@
+<div align="center">
+
 # JobMirror
 
-[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![React](https://img.shields.io/badge/React-Vite-61DAFB?logo=react&logoColor=black)](https://react.dev/)
-[![Prisma](https://img.shields.io/badge/Prisma-SQLite-2D3748?logo=prisma&logoColor=white)](https://www.prisma.io/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](LICENSE)
+**Motor local-first de inteligencia laboral en tiempo real para Colombia y LATAM.**
 
-**JobMirror** is a personal, local‑first job intelligence system. It scrapes public job boards, scores each vacancy against your CV profile, and helps you decide where to apply — all running on your machine.
+Escanea múltiples portales en paralelo, transmite vacantes nuevas al navegador vía SSE en segundos, las puntúa contra tu CV (0–100) y te dice exactamente dónde vale la pena aplicar.
 
----
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![React + Vite](https://img.shields.io/badge/React_18-Vite_5-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
+[![Prisma + SQLite](https://img.shields.io/badge/Prisma-SQLite-2D3748?style=flat-square&logo=prisma&logoColor=white)](https://www.prisma.io/)
+[![Biome](https://img.shields.io/badge/Lint-Biome-60A5FA?style=flat-square&logo=biome&logoColor=white)](https://biomejs.dev/)
+[![Tests](https://img.shields.io/badge/Tests-10_Suites_%E2%9C%93-10b981?style=flat-square)](tests/unit/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
 
-## Features
-
-- **Multi‑source scraping** — Computrabajo, Elempleo, Magneto365 (more can be added)
-- **CV‑based scoring** — Upload your PDF CV and get a 0–100 score per vacancy based on skill match, career growth, and risk
-- **Intelligent classification** — `Directa` (direct match), `Transferible` (transferable skills), `Baja Relación` (low relevance)
-- **Web UI + CLI** — Full React dashboard or terminal commands (`/scan`, `/today`, `/feed`, `/analyze`)
-- **Local‑first** — SQLite database via Prisma; no cloud dependencies
-- **Extensible adapter system** — Add new job boards by extending `BaseAdapter`
+</div>
 
 ---
 
-## Quick Start
+## ¿Por qué JobMirror?
 
-### Prerequisites
+Buscar trabajo en Colombia significa revisar 6 o 7 portales distintos todos los días, lidiar con ofertas repetidas y perder horas leyendo vacantes que no encajan con tu perfil. **JobMirror** convierte ese caos en un radar personal en vivo corriendo 100% en tu máquina:
 
-- Node.js ≥ 18
-- npm ≥ 9
+- **Streaming en tiempo real (SSE)**: Los adaptadores corren en paralelo y cada vacante nueva aparece al instante en el Dashboard (`GET /api/events`) con badge `NUEVA` — sin recargar la página ni esperar ciclos de horas.
+- **7 fuentes enfocadas en Colombia**: Computrabajo, Elempleo, Magneto365, Get on Board, Michael Page Colombia, Talent.com Colombia y Google Jobs Colombia (vía SerpApi, que además agrega LinkedIn, Indeed y portales corporativos).
+- **Motor de scoring y clasificación (0–100)**: Evalúa compatibilidad de skills (catálogo multi-rol de 43+ tecnologías), transferabilidad, crecimiento, valor estratégico y penalizaciones por brechas o desajuste de seniority.
+- **Recomendación accionable**: Clasifica cada vacante en `Directa`, `Transferible` o `Baja Relación` y recomienda `APLICAR`, `PREPARAR`, `REVISAR` o `IGNORAR`.
+- **Sincronización con tu CV en PDF**: Sube tu CV desde la web o déjalo en `cv/` y ejecuta `npm run cv:sync`; JobMirror extrae tu perfil y **re-calcula automáticamente el score** de todas las vacantes.
+- **Local-first y extensible**: Base de datos SQLite local (cero cuentas en la nube), CLI completa para terminal y arquitectura modular `BaseAdapter` para conectar nuevos portales en minutos.
 
-### Install
+---
+
+## Fuentes soportadas (Mercado Colombiano)
+
+| Fuente | Tipo | Enfoque | Estado por defecto |
+| :--- | :--- | :--- | :---: |
+| **Computrabajo** (`computrabajo`) | HTML SSR | Masivo Colombia (ordenado por publicación) | Activa |
+| **Elempleo** (`elempleo`) | HTML SSR | Corporativo y masivo Colombia | Activa |
+| **Magneto365** (`magneto`) | HTML + JSON-LD | Empresas colombianas y retail/tech | Activa |
+| **Get on Board** (`getonbrd`) | API REST `v0` | Tech, Data, BI, Software y Remoto LATAM | Activa |
+| **Michael Page CO** (`michaelpage`) | HTML SSR | Roles profesionales, ingeniería y gerencia | Activa |
+| **Talent.com CO** (`talent`) | HTML SSR | Agregador multi-sector en Colombia | Activa |
+| **Google Jobs CO** (`google_jobs`) | SerpApi (`gl=co`) | Agrega LinkedIn, Indeed, Jooble y portales directos | Activa *(requiere `SERPAPI_API_KEY`)* |
+
+> **Control de cuota inteligente**: En el auto-escaneo en vivo (cada 5 min por defecto), las fuentes con `minIntervalMinutes` (como `google_jobs`, configurado a `180` min) respetan su enfriamiento automáticamente para no consumir créditos de más, y `BaseAdapter` omite re-descargar detalles de URLs ya guardadas en SQLite.
+
+---
+
+## Arquitectura
+
+```text
+┌──────────────────────────────────────────────────────────────────────┐
+│  7 Adapters en paralelo (BaseAdapter + retry + dedup knownUrls)      │
+│  Computrabajo · Elempleo · Magneto · GetOnBoard · MichaelPage ·      │
+│  Talent.com · Google Jobs (SerpApi)                                  │
+└──────────────────────────────────┬───────────────────────────────────┘
+                                   │ streaming por vacante (onVacancy)
+                                   ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│  Pipeline Core (src/core/)                                           │
+│  Normalizer ─▶ SkillExtractor (43+ skills) ─▶ Scoring & Risk Engine │
+│  ─▶ RecommendationEngine (config/match-rules.json) ─▶ Prisma/SQLite  │
+└──────────────────────────────────┬───────────────────────────────────┘
+                                   │ REST + SSE (/api/events)
+                    ┌──────────────┴──────────────┐
+                    ▼                             ▼
+      ┌──────────────────────────┐   ┌──────────────────────────┐
+      │  React + Vite Dashboard  │   │  Terminal CLI            │
+      │  Live Feed · Filtros ·   │   │  scan · today · feed ·   │
+      │  Detalle · Perfil · CV   │   │  analyze · stats · ...   │
+      └──────────────────────────┘   └──────────────────────────┘
+```
+
+Más detalles técnicos en [`docs/architecture.md`](docs/architecture.md), [`docs/scoring.md`](docs/scoring.md) y [`docs/adding-new-adapter.md`](docs/adding-new-adapter.md).
+
+---
+
+## Inicio Rápido
+
+### Requisitos previos
+- **Node.js** ≥ 20
+- **npm** ≥ 9
+
+### 1. Instalación
 
 ```bash
 git clone https://github.com/Sebas0317/JobMirror.git
 cd JobMirror
 
-# Install backend dependencies
+# Instalar dependencias (backend y frontend)
 npm install
+npm --prefix web install
 
-# Install frontend dependencies
-cd web && npm install && cd ..
-
-# Copy environment template
+# Crear configuración local
 cp .env.example .env
 
-# Initialize database
-npx prisma generate
+# Inicializar base de datos SQLite y cliente Prisma
 npx prisma db push
 ```
 
-### Environment Variables (`.env`)
+### 2. Variables de entorno (`.env`)
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `PORT` | `3000` | Express API server port |
-| `DATABASE_URL` | `file:../data/jobmonitor.db` | Local SQLite database path used by Prisma |
+| Variable | Por defecto | Descripción |
+| :--- | :--- | :--- |
+| `PORT` | `3000` | Puerto del servidor API + SSE |
+| `DATABASE_URL` | `file:../data/jobmonitor.db` | Ruta local de la base de datos SQLite |
+| `LIVE_SCAN_INTERVAL_MINUTES` | `5` | Intervalo de auto-escaneo en vivo (en minutos) |
+| `SERPAPI_API_KEY` | *(opcional)* | Clave de [SerpApi](https://serpapi.com/) para habilitar Google Jobs Colombia |
 
-### Configure
+### 3. Cargar tu CV (PDF)
 
-Edit `config/sources.json` to enable/disable job boards and set pages per source:
+Tienes dos formas:
 
-```json
-{
-  "computrabajo": { "enabled": true,  "city": "bogota-dc", "pages": 3 },
-  "elempleo":     { "enabled": true,  "city": "bogota",    "pages": 3 },
-  "magneto":      { "enabled": true,  "city": "Bogota",    "pages": 2 },
-  "indeed":       { "enabled": false, "city": "Bogota",    "pages": 1 },
-  "linkedin":     { "enabled": false, "city": "Bogota",    "pages": 1 }
-}
-```
+- **Opción A — Carpeta dedicada `cv/` (recomendada)**:
+  Coloca tu hoja de vida en `cv/mi-cv.pdf` (ignorada automáticamente por `.gitignore` para proteger tu privacidad) y ejecuta:
+  ```bash
+  npm run cv:sync
+  ```
+- **Opción B — Interfaz Web**:
+  Abre `http://localhost:5173/profile/upload` y arrastra tu PDF. Al guardar, el sistema re-evalúa todas las vacantes existentes al instante.
 
-### Upload your CV
+### 4. Arrancar en modo En Vivo
 
-```bash
-npx ts-node src/cli/index.ts profile upload "C:\path\to\your-cv.pdf"
-```
-
-Or use the Web UI at `http://localhost:5173/profile/upload` after starting the server.
-
-### Run
-
-Open **two terminals**:
+Abre **dos terminales**:
 
 ```bash
-# Terminal 1 — API server
+# Terminal 1 — Servidor API + Streaming SSE + Auto-escaneo en vivo
 npm run server
 ```
 
 ```bash
-# Terminal 2 — Web UI
-cd web && npm run dev
+# Terminal 2 — Dashboard Web (React + Vite)
+npm run dev:web
 ```
 
-Open `http://localhost:5173` and click **Escanear** to fetch vacancies.
-
-### CLI Commands
-
-| Command | Description |
-|---------|-------------|
-| `npx ts-node src/cli/index.ts scan` | Fetch & score vacancies from all enabled sources |
-| `npx ts-node src/cli/index.ts today` | Show today's new vacancies |
-| `npx ts-node src/cli/index.ts feed` | Tabular feed with scores & match types |
-| `npx ts-node src/cli/index.ts analyze <id>` | Deep analysis of a single vacancy |
-| `npx ts-node src/cli/index.ts profile` | Show current CV profile |
-| `npx ts-node src/cli/index.ts stats` | Dashboard statistics |
+Abre `http://localhost:5173`. Al iniciar, el servidor dispara un escaneo inicial en paralelo y las vacantes irán apareciendo en vivo en tu pantalla.
 
 ---
 
-## Architecture
+## Scripts y CLI
 
-```
-┌─────────────┐    ┌──────────────┐    ┌────────────────┐
-│  Adapters   │───▶│  Scheduler   │───▶│  Prisma / SQLite│
-│ (scrapers)  │    │ (orchestrate)│    │  (persistence)  │
-└─────────────┘    └──────────────┘    └────────────────┘
-                           │
-                    ┌──────▼──────┐
-                    │  Scoring    │
-                    │  Engine     │
-                    └──────┬──────┘
-                           │
-              ┌────────────▼────────────┐
-              │  Express API (:3000)    │
-              │  /api/vacancies         │
-              │  /api/profile           │
-              │  /api/scan              │
-              └────────────┬────────────┘
-                           │
-                    ┌──────▼──────┐
-                    │  React UI   │
-                    │  (Vite:5173)│
-                    └─────────────┘
+### Scripts npm (raíz)
+
+| Comando | Descripción |
+| :--- | :--- |
+| `npm run server` | Inicia API Express (`:3000`), SSE `/api/events` y auto-escaneo en vivo |
+| `npm run dev:web` | Inicia frontend React + Vite (`:5173`) |
+| `npm run build:web` | Compila el bundle de producción del frontend |
+| `npm run cv:sync` | Lee tu PDF de `cv/`, actualiza el perfil y re-calcula scores |
+| `npm run lint` | Ejecuta Biome linter en backend, frontend y tests |
+| `npm run typecheck` | Verifica TypeScript estricto en backend y frontend |
+| `npm test` | Ejecuta las 10 suites de pruebas unitarias (Jest) |
+
+### Comandos CLI
+
+```bash
+npx ts-node src/cli/index.ts scan                    # Escanear fuentes habilitadas
+npx ts-node src/cli/index.ts today                   # Mejores matches de las últimas 24h
+npx ts-node src/cli/index.ts feed [fuente]           # Últimas vacantes (opcional: filtrar por fuente)
+npx ts-node src/cli/index.ts analyze <id>            # Análisis profundo de una vacante
+npx ts-node src/cli/index.ts feedback <id> <status>  # Marcar INTERESTED | APPLIED | DISCARDED
+npx ts-node src/cli/index.ts profile [show|upload]   # Ver o subir perfil desde PDF
+npx ts-node src/cli/index.ts sources [list|enable|disable <nombre>]
+npx ts-node src/cli/index.ts stats                   # Estadísticas globales de SQLite
 ```
 
-### Project Structure
+---
 
-```
+## Sistema de Scoring (0–100)
+
+Cada vacante se puntúa contra tu perfil usando cuatro dimensiones configurables (`config/scoring.json` opcional con defaults incorporados):
+
+| Dimensión | Búsqueda Activa | Carrera Ideal | Descripción |
+| :--- | :---: | :---: | :--- |
+| **Compatibilidad** | `45%` | `55%` | Porcentaje de skills de la vacante que ya dominas |
+| **Transferabilidad** | `30%` | `25%` | Crédito por base compartida cuando hay coincidencia parcial |
+| **Crecimiento** | `25%` | `20%` | Potencial según tu nivel (`junior`, `mid`, `senior`) |
+| **Bonus Estratégico** | `+15` | `+15` | Empresas del sector tecnología / datos / software |
+| **Penalización de Riesgo** | `-10` / `-15` | `-15` / `-15` | Por skill obligatorio faltante y desajuste de seniority |
+
+---
+
+## Estructura del Proyecto
+
+```text
 JobMirror/
 ├── config/
-│   ├── sources.json          # Enable/disable job boards
-│   └── search-profile.json   # (optional) manual profile overrides
+│   ├── sources.json           # Configuración y cooldowns de las 7 fuentes
+│   ├── match-rules.json       # Reglas de clasificación directa / transferible
+│   └── search-profile.json    # Perfil base de respaldo (sincronizable desde cv/)
+├── cv/                        # Espacio privado para tu CV en PDF (ignorado en git)
+│   └── README.md
+├── docs/
+│   ├── architecture.md        # Arquitectura del sistema
+│   ├── adding-new-adapter.md  # Guía para agregar nuevos portales
+│   ├── scoring.md             # Detalle del motor de scoring
+│   └── design/                # Notas históricas de diseño inicial
+├── resources/
+│   └── skillSynonyms.json     # Diccionario multi-rol de 43+ skills y sinónimos
 ├── src/
-│   ├── adapters/             # Scraper modules (pluggable)
-│   │   ├── types.ts          # Shared interfaces
-│   │   ├── utils.ts          # HTTP client, date parsing
-│   │   ├── BaseAdapter.ts    # Abstract base class
-│   │   ├── index.ts          # Adapter registry
-│   │   ├── computrabajo.ts
-│   │   ├── elempleo.ts
-│   │   └── magneto.ts
-│   ├── cli/                  # Terminal interface
-│   │   ├── index.ts          # Entry point
-│   │   └── commands/         # scan, today, feed, analyze, profile, stats
-│   ├── core/
-│   │   ├── scheduler.ts      # Pipeline orchestrator
-│   │   ├── profileParser.ts  # PDF CV parser
-│   │   ├── scoringEngine.ts  # 0-100 scoring
-│   │   ├── recommendationEngine.ts  # Match classification
-│   │   ├── skillExtractor.ts # Skill extraction from text
-│   │   ├── riskAnalyzer.ts   # Risk penalty calculation
-│   │   └── normalizer.ts     # Data normalizer
-│   ├── server.ts             # Express API server
-│   ├── db/schema.prisma      # Database schema
-│   └── models/               # TypeScript interfaces
-├── web/                      # React frontend
-│   └── src/
-│       ├── components/
-│       │   ├── Dashboard.tsx
-│       │   ├── Profile.tsx
-│       │   ├── ProfileUpload.tsx
-│       │   └── VacancyDetail.tsx
-│       └── App.tsx
-├── tests/unit/               # Jest test suites
-├── resources/                # Skill synonyms & lookup tables
-├── .env.example              # Environment template
+│   ├── adapters/              # BaseAdapter + 7 scrapers/APIs de Colombia
+│   ├── cli/                   # Interfaz de terminal y renderizado ANSI
+│   ├── config/                # Cargador de JSON y .env
+│   ├── core/                  # Pipeline paralelo, parser CV, scoring, riesgo
+│   ├── db/                    # Esquema Prisma (SQLite) y singleton de cliente
+│   ├── models/                # Tipos de dominio (Profile, Vacancy)
+│   ├── scripts/               # syncCV.ts y createProfile.ts
+│   └── server.ts              # Express REST API + SSE (/api/events) + Live Scheduler
+├── tests/unit/                # 10 suites Jest + nock (19 tests)
+├── web/                       # Frontend React 18 + Vite 5 + TypeScript estricto
+├── biome.json                 # Configuración de linter Biome
+├── .env.example               # Plantilla de variables de entorno
 └── README.md
 ```
 
 ---
 
-## Scoring System
+## Autor y Licencia
 
-Each vacancy gets a **0–100 score** based on:
+**Juan Sebastián Sandoval** ([@Sebas0317](https://github.com/Sebas0317)) — Bogotá, Colombia.
 
-| Dimension | Weight (active search) | Weight (ideal career) |
-|-----------|----------------------|----------------------|
-| Compatibility (skills match) | 35% | 50% |
-| Transferability (adjacent skills) | 40% | 30% |
-| Growth potential (seniority leap) | 20% | 15% |
-| Strategic value (tech company) | +80 if tech | +80 if tech |
-| Risk penalty | -15 per missing mandatory skill | -15 per missing mandatory skill |
-
-### Match Types
-
-- **Directa** — Title matches your target roles. Score ≥ 75 → `APLICAR`
-- **Transferible** — Adjacent roles (sistemas, procesos, soporte, logística). Score ≥ 55 → `PREPARAR`
-- **Baja Relación** — Low relevance. Score ≥ 35 → `REVISAR`, else `IGNORAR`
-
----
-
-## Adding a New Job Board
-
-1. Create `src/adapters/<source>.ts` extending `BaseAdapter`
-2. Implement `fetchListings()` and `enrichItem()`
-3. Add config entry in `config/sources.json`
-4. Done — the registry auto-loads it
-
-See existing adapters (`computrabajo.ts`, `elempleo.ts`, `magneto.ts`) for reference.
-
----
-
-## Testing
-
-```bash
-npm test
-```
-
-5 test suites covering: skill extraction, risk analysis, scoring engine, Computrabajo adapter, Elempleo adapter.
-
----
-
-## Tech Stack
-
-- **TypeScript** — Full-stack
-- **Express** — API server
-- **Prisma + SQLite** — Database
-- **React + Vite** — Frontend
-- **Cheerio** — HTML parsing
-- **pdf-parse** — CV extraction
-- **Jest + nock** — Testing
-
----
-
-## Additional Documentation
-
-- [`docs/`](docs/) — Technical guides & adapter onboarding
-- [`md/ARCHITECTURE.md`](md/ARCHITECTURE.md) · [`md/SCORING_ENGINE.md`](md/SCORING_ENGINE.md) · [`md/JOB_PIPELINE.md`](md/JOB_PIPELINE.md) — Core design notes
-
----
-
-## Author & License
-
-**Juan Sebastián Sandoval** ([@Sebas0317](https://github.com/Sebas0317)) — Bogotá, Colombia
-
-Released under the [MIT License](LICENSE).
+Distribuido bajo licencia [MIT](LICENSE).

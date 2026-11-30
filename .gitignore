@@ -11,8 +11,9 @@ web/dist/
 *.sqlite
 data/
 
-# Uploaded files
+# Uploaded & personal CV files
 uploads/
+cv/*.pdf
 
 # Environment
 .env
@@ -37,6 +38,7 @@ npm-debug.log*
 
 # Temp files
 *.html
+!web/index.html
 tmp*
 check_profile.ts
 profile.json

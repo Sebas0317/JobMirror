@@ -1,19 +1,34 @@
 import type { Vacancy } from '../models/Vacancy.ts';
 import type { Profile } from '../models/Profile.ts';
 
-export function analyseRisk(vacancy: Vacancy, profile: Profile) {
+interface VacancyWithOptionalSeniority extends Vacancy {
+  seniority?: string;
+}
+
+function parseExtractedSkills(raw: string | string[] | null | undefined): string[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((s): s is string => typeof s === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function analyseRisk(vacancy: VacancyWithOptionalSeniority, profile: Profile) {
   let missingMandatory = 0;
   let seniorityMismatch = 0;
 
   // 1. Skills in requirements/description not in profile
-  const textToCheck = ((vacancy.requirements ?? '') + ' ' + (vacancy.description ?? '')).toLowerCase();
-  if (vacancy.skillsExtracted) {
-    const extracted = Array.isArray(vacancy.skillsExtracted)
-      ? vacancy.skillsExtracted
-      : JSON.parse(vacancy.skillsExtracted as string);
-    const profileSkillNames = profile.skills.map(s => s.name.toLowerCase());
+  const textToCheck = `${vacancy.requirements ?? ''} ${vacancy.description ?? ''}`.toLowerCase();
+  const extracted = parseExtractedSkills(vacancy.skillsExtracted);
+  if (extracted.length > 0) {
+    const profileSkills = Array.isArray(profile.skills) ? profile.skills : [];
+    const profileSkillNames = new Set(profileSkills.map(s => s.name.toLowerCase()));
     for (const skill of extracted) {
-      if (textToCheck.includes(skill.toLowerCase()) && !profileSkillNames.includes(skill.toLowerCase())) {
+      const lowerSkill = skill.toLowerCase();
+      if (textToCheck.includes(lowerSkill) && !profileSkillNames.has(lowerSkill)) {
         missingMandatory += 1;
       }
     }
@@ -21,8 +36,9 @@ export function analyseRisk(vacancy: Vacancy, profile: Profile) {
 
   // 2. Seniority mismatch
   const exp = vacancy.experienceRequired?.toLowerCase() ?? '';
-  const vacSeniority = (vacancy as any).seniority?.toLowerCase() ?? '';
-  const senioritySource = exp || vacSeniority;
+  const vacSeniority = vacancy.seniority?.toLowerCase() ?? '';
+  const titleLower = (vacancy.title ?? '').toLowerCase();
+  const senioritySource = exp || vacSeniority || titleLower;
   if (senioritySource.includes('senior') && profile.seniority === 'junior') {
     seniorityMismatch += 1;
   }

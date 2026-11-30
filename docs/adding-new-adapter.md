@@ -1,93 +1,82 @@
-# Adding a New Job‑Board Adapter
+# Adding a New Job-Board Adapter
 
-Career Radar AI is built to **plug in** new data sources with minimal friction.  Follow these steps to add a brand‑new adapter.
+JobMirror uses an extensible `BaseAdapter` class so adding a new Colombian or LATAM job board takes only a few steps.
 
-## 1. Define the Adapter Skeleton
-Create a file under `src/adapters/` named `<Source>Adapter.ts`.  Export a single async function:
+## 1. Create the Adapter
+
+Create `src/adapters/<source>.ts` extending `BaseAdapter`:
 
 ```ts
-import axios from 'axios';
 import * as cheerio from 'cheerio';
-import type { RawVacancy } from '../models/RawVacancy';
+import { BaseAdapter } from './BaseAdapter.ts';
+import { DEFAULT_HEADERS, parseRelativeDate } from './utils.ts';
+import type { AdapterConfig, ListingItem, RawVacancy } from './types.ts';
 
-/**
- * Fetch vacancies from <Source>.
- * Return an array of `RawVacancy` objects that match the expected shape.
- */
-export async function fetch<Source>Vacancies(): Promise<RawVacancy[]> {
-  // 1️⃣  Request the listings page (handle pagination if needed)
-  // 2️⃣  Parse each listing to extract a minimal set of fields:
-  //      id, title, company, location, url, description, publishedAt, source
-  // 3️⃣  (Optional) Call a detail page for richer data.
-  // 4️⃣  Return the array; on any error, return a mock vacancy so the pipeline stays alive.
-}
-```
+export class ExampleAdapter extends BaseAdapter {
+  name = 'example';
+  displayName = 'Example Colombia';
+  baseUrl = 'https://www.example.com.co/empleos';
 
-### Required Fields in `RawVacancy`
-| Field | Type | Description |
-|-------|------|-------------|
-| `id` | number | Unique identifier (local auto‑increment is fine). |
-| `title` | string | Job title. |
-| `company` | string | Employer name. |
-| `location`? | string | Optional location string. |
-| `url` | string | Link to the original posting. |
-| `description` | string | Full job description (HTML or plain text). |
-| `publishedAt`? | string | ISO‑8601 date string (or leave undefined). |
-| `source` | string | Must match the key used in `config/sources.json` (e.g., `"computrabajo"`). |
+  protected getBaseHeaders(): Record<string, string> {
+    return { ...DEFAULT_HEADERS, Referer: 'https://www.example.com.co/' };
+  }
 
-## 2. Add Configuration
-Edit `config/sources.json` and insert an entry for the new source:
+  async fetchListings(page: number, cfg: AdapterConfig): Promise<ListingItem[]> {
+    const url = page > 1 ? `${this.baseUrl}?page=${page}` : this.baseUrl;
+    const { data } = await this.http.get<string>(url);
+    const $ = cheerio.load(data);
 
-```json
-{
-  "name": "newsource",
-  "enabled": true,
-  "params": {
-    "baseUrl": "https://www.newsource.com/jobs",
-    "maxPages": 5
+    const listings: ListingItem[] = [];
+    $('article.job-card').each((_i, el) => {
+      const title = $(el).find('h2').text().trim();
+      const href = $(el).find('a').attr('href') || '';
+      if (!title || !href) return;
+      listings.push({
+        title,
+        url: href.startsWith('http') ? href : `https://www.example.com.co${href}`,
+        company: $(el).find('.company').text().trim() || undefined,
+        location: $(el).find('.location').text().trim() || cfg.city,
+        datePosted: parseRelativeDate($(el).find('.date').text().trim()),
+      });
+    });
+    return listings;
+  }
+
+  async enrichItem(item: ListingItem, _cfg: AdapterConfig): Promise<Partial<RawVacancy>> {
+    const data = await this.http.get<string>(item.url).then(r => r.data).catch(() => null);
+    if (!data) return {};
+    const $ = cheerio.load(data);
+    return {
+      description: $('.job-description').text().replace(/\s+/g, ' ').trim(),
+    };
   }
 }
 ```
-The `params` object is passed verbatim to the adapter (you can read it via `configLoader`).
 
-## 3. Wire the Adapter into the Scheduler
-Open `src/core/scheduler.ts` and import the new function:
+## 2. Register the Adapter
 
-```ts
-import { fetchNewsourceVacancies } from '../adapters/newsourceAdapter.ts';
+Add `new ExampleAdapter()` to the `adapters` array in `src/adapters/index.ts`.
+
+## 3. Configure `config/sources.json`
+
+```json
+"example": {
+  "enabled": true,
+  "city": "Bogota",
+  "keywords": [],
+  "pages": 1,
+  "minIntervalMinutes": 10
+}
 ```
-Add it to the `sourceFetchers` map (or similar structure) so the scheduler will invoke it when the source is enabled.
+
+Use `minIntervalMinutes` if the source has rate limits or API quotas (e.g. SerpApi).
 
 ## 4. Write Unit Tests
-Create a test file under `tests/unit/`:
 
-```ts
-import { fetchNewsourceVacancies } from '../../src/adapters/newsourceAdapter';
-import nock from 'nock';
+Add a `nock`-mocked test in `tests/unit/` and verify:
 
-test('fetches and parses a simple listing', async () => {
-  nock('https://www.newsource.com')
-    .get('/jobs?page=1')
-    .reply(200, `<html>…mock markup…</html>`);
-
-  const result = await fetchNewsourceVacancies();
-  expect(result).toHaveLength(1);
-  expect(result[0].title).toBe('Senior Engineer');
-});
-```
-Use `nock` (or any HTTP mock) to avoid real network calls.
-
-## 5. Verify End‑to‑End
-Run the scheduler:
 ```bash
-npm run scheduler
+npm run lint
+npm run typecheck
+npm test
 ```
-Check that the new vacancies appear in the Dashboard and that the scoring engine processes them without errors.
-
----
-
-**Tips & Gotchas**
-- Keep the scraper **stateless**; store no global mutable data.
-- Respect robots.txt / terms of service for the target site.
-- If the site uses heavy JavaScript, consider using a headless browser (Puppeteer) but note the increased runtime cost.
-- Always fallback to a mock vacancy on error so the rest of the pipeline stays healthy.

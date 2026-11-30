@@ -2,16 +2,82 @@ import { readFile } from 'fs/promises';
 import { extractSkills } from './skillExtractor.ts';
 import type { Profile, SkillEntry } from '../models/Profile.ts';
 
-const MONTHS = ['january','february','march','april','may','june','july','august','september','october','november','december',
-  'enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+const MONTH_INDEX: Record<string, number> = {
+  january: 0, enero: 0,
+  february: 1, febrero: 1,
+  march: 2, marzo: 2,
+  april: 3, abril: 3,
+  may: 4, mayo: 4,
+  june: 5, junio: 5,
+  july: 6, julio: 6,
+  august: 7, agosto: 7,
+  september: 8, septiembre: 8,
+  october: 9, octubre: 9,
+  november: 10, noviembre: 10,
+  december: 11, diciembre: 11,
+};
+
+const SKILL_DISPLAY_NAMES: Record<string, string> = {
+  sql: 'SQL',
+  mysql: 'MySQL',
+  postgresql: 'PostgreSQL',
+  mongodb: 'MongoDB',
+  redis: 'Redis',
+  'power bi': 'Power BI',
+  tableau: 'Tableau',
+  looker: 'Looker',
+  excel: 'Excel',
+  dax: 'DAX',
+  'power query': 'Power Query',
+  python: 'Python',
+  r: 'R',
+  pandas: 'Pandas',
+  etl: 'ETL',
+  reporting: 'Reporting',
+  'data analysis': 'Data Analysis',
+  'data visualization': 'Data Visualization',
+  kpis: 'KPIs',
+  'machine learning': 'Machine Learning',
+  javascript: 'JavaScript',
+  typescript: 'TypeScript',
+  react: 'React',
+  'next.js': 'Next.js',
+  vue: 'Vue',
+  angular: 'Angular',
+  'html/css': 'HTML/CSS',
+  'node.js': 'Node.js',
+  java: 'Java',
+  'c#': 'C#',
+  go: 'Go',
+  php: 'PHP',
+  'rest api': 'REST API',
+  git: 'Git',
+  docker: 'Docker',
+  kubernetes: 'Kubernetes',
+  aws: 'AWS',
+  azure: 'Azure',
+  gcp: 'GCP',
+  linux: 'Linux',
+  'ci/cd': 'CI/CD',
+  'qa / testing': 'QA / Testing',
+  'scrum / agile': 'Scrum / Agile',
+};
+
+interface PdfPage {
+  text: string;
+}
+
+interface PdfParseResult {
+  pages?: PdfPage[];
+}
 
 async function extractTextFromPDF(filePath: string): Promise<string> {
   const buffer = await readFile(filePath);
   const uint8 = new Uint8Array(buffer);
   const { PDFParse } = await import('pdf-parse');
   const parser = new PDFParse({ data: uint8 });
-  const result = await parser.getText();
-  return result?.pages?.map((p: any) => p.text).join('\n') ?? '';
+  const result = (await parser.getText()) as PdfParseResult | undefined;
+  return result?.pages?.map(p => p.text).join('\n') ?? '';
 }
 
 function extractName(text: string): string {
@@ -24,16 +90,6 @@ function extractName(text: string): string {
   return 'Unknown';
 }
 
-function extractEmail(text: string): string | undefined {
-  const m = text.match(/[\w.-]+@[\w.-]+\.\w+/);
-  return m?.[0];
-}
-
-function extractPhone(text: string): string | undefined {
-  const m = text.match(/(?:\+?\d{1,3}[\s-]?)?\(?\d{3}\)?[\s-]?\d{3}[\s-]?\d{4}/);
-  return m?.[0];
-}
-
 function extractSeniority(text: string): 'junior' | 'mid' | 'senior' {
   const lower = text.toLowerCase();
   if (/\b(junior|jr\.?|trainee|practicante)\b/.test(lower)) return 'junior';
@@ -42,97 +98,76 @@ function extractSeniority(text: string): 'junior' | 'mid' | 'senior' {
   return 'junior';
 }
 
-function parseDateRange(text: string): number {
-  const monthsPat = MONTHS.join('|');
+export function parseDateRange(text: string): number {
+  const monthsPat = Object.keys(MONTH_INDEX).join('|');
   const datePattern = new RegExp(
-    `(?:${monthsPat})\\s+(\\d{4})\\s*[-–]\\s*(?:(?:${monthsPat})\\s+(\\d{4})|present|actualidad|now|current)`,
+    `(${monthsPat})\\s+(\\d{4})\\s*[-–]\\s*(?:(${monthsPat})\\s+(\\d{4})|(present|actualidad|now|current))`,
     'gi'
   );
   let totalMonths = 0;
-  let m: RegExpExecArray | null;
-  while ((m = datePattern.exec(text)) !== null) {
-    const full = m[0];
-    const startYear = parseInt(m[1]);
-    const isPresent = /present|actualidad|now|current/i.test(full);
-    let endMonth: number, endYear: number;
-    if (isPresent) {
+  for (const m of text.matchAll(datePattern)) {
+    const startMonth = MONTH_INDEX[m[1].toLowerCase()];
+    const startYear = Number.parseInt(m[2], 10);
+    if (startMonth === undefined || Number.isNaN(startYear)) continue;
+
+    let endMonth: number;
+    let endYear: number;
+    if (m[5]) {
       const now = new Date();
       endMonth = now.getMonth();
       endYear = now.getFullYear();
-    } else if (m[2]) {
-      endYear = parseInt(m[2]);
-      const endMonthStr = full.match(new RegExp(`(${monthsPat})\\s+${endYear}`, 'i'));
-      if (!endMonthStr) continue;
-      endMonth = MONTHS.indexOf(endMonthStr[1].toLowerCase());
-    } else continue;
-    const startMonthStr = full.match(new RegExp(`(${monthsPat})\\s+${startYear}`, 'i'));
-    if (!startMonthStr) continue;
-    const startMonth = MONTHS.indexOf(startMonthStr[1].toLowerCase());
-    totalMonths += (endYear - startYear) * 12 + (endMonth - startMonth);
+    } else if (m[3] && m[4]) {
+      const parsedEndMonth = MONTH_INDEX[m[3].toLowerCase()];
+      const parsedEndYear = Number.parseInt(m[4], 10);
+      if (parsedEndMonth === undefined || Number.isNaN(parsedEndYear)) continue;
+      endMonth = parsedEndMonth;
+      endYear = parsedEndYear;
+    } else {
+      continue;
+    }
+
+    const diff = (endYear - startYear) * 12 + (endMonth - startMonth);
+    if (diff > 0) {
+      totalMonths += diff;
+    }
   }
   return Math.round(totalMonths / 12);
 }
 
+function formatSkillName(canonical: string): string {
+  return SKILL_DISPLAY_NAMES[canonical.toLowerCase()]
+    ?? canonical.charAt(0).toUpperCase() + canonical.slice(1);
+}
+
 function extractSkillsFromSection(text: string): SkillEntry[] {
   const lower = text.toLowerCase();
+  const sectionIdx = lower.search(/\b(habilidades|skills|tecnolog[ií]as|competencias)\b/);
+  const skillsSectionText = sectionIdx >= 0 ? text.slice(sectionIdx) : '';
 
-  const knownSkills: { name: string; category: string; keywords: string[] }[] = [
-    { name: 'SQL', category: 'databases', keywords: ['sql', 'mysql', 'postgresql', 'sql server'] },
-    { name: 'Python', category: 'programming', keywords: ['python'] },
-    { name: 'Power BI', category: 'viz', keywords: ['power bi', 'powerbi', 'dax', 'power query'] },
-    { name: 'Tableau', category: 'viz', keywords: ['tableau'] },
-    { name: 'Excel', category: 'tools', keywords: ['excel', 'power pivot'] },
-    { name: 'Data Cleaning', category: 'data', keywords: ['data cleaning', 'limpieza de datos'] },
-    { name: 'Data Transformation', category: 'data', keywords: ['data transformation', 'transformación de datos'] },
-    { name: 'EDA', category: 'data', keywords: ['exploratory data analysis', 'eda', 'análisis exploratorio'] },
-    { name: 'Data Visualization', category: 'viz', keywords: ['data visualization', 'visualización', 'dashboard'] },
-    { name: 'KPIs', category: 'analytics', keywords: ['kpis', 'kpi', 'indicadores'] },
-    { name: 'Reporting', category: 'analytics', keywords: ['reporting', 'reportes', 'reporte', 'informes'] },
-    { name: 'ETL', category: 'data', keywords: ['etl'] },
-    { name: 'Git', category: 'tools', keywords: ['git'] },
-    { name: 'Azure DevOps', category: 'tools', keywords: ['azure devops'] },
-    { name: 'Scrum', category: 'methodologies', keywords: ['scrum', 'agile'] },
-    { name: 'DAX', category: 'viz', keywords: ['dax'] },
-    { name: 'Power Query', category: 'data', keywords: ['power query'] },
-    { name: 'Data Analysis', category: 'analytics', keywords: ['data analysis', 'análisis de datos', 'analisis de datos'] },
-    { name: 'Automation', category: 'data', keywords: ['automation', 'automatización', 'automated reporting'] },
-    { name: 'MySQL', category: 'databases', keywords: ['mysql'] },
-  ];
+  const inSkillsSection = new Set(
+    skillsSectionText ? extractSkills(skillsSectionText).map(s => s.toLowerCase()) : []
+  );
+  const allFound = extractSkills(text);
 
-  const found: SkillEntry[] = [];
   const seen = new Set<string>();
-
-  const habIndex = lower.indexOf('habilidades');
-  const skillsText = habIndex >= 0 ? lower.slice(habIndex) : lower;
-
-  for (const sk of knownSkills) {
-    if (sk.keywords.some(kw => skillsText.includes(kw))) {
-      const key = sk.name.toLowerCase();
-      if (!seen.has(key)) {
-        seen.add(key);
-        found.push({ name: sk.name, rating: 7 });
-      }
-    }
+  const entries: SkillEntry[] = [];
+  for (const canonical of allFound) {
+    const key = canonical.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    entries.push({
+      name: formatSkillName(canonical),
+      rating: inSkillsSection.has(key) ? 7 : 5,
+    });
   }
 
-  const generic = extractSkills(text);
-  for (const s of generic) {
-    const key = s.toLowerCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      found.push({ name: s, rating: 5 });
-    }
-  }
-
-  return found;
+  return entries;
 }
 
 function extractEducation(text: string): string | undefined {
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-  const eduKeywords = ['universidad', 'university', 'college', 'instituto', 'institute', 'tecnólogo', 'tecnológico', 'bachiller', 'bachelor', 'master', 'maestría', 'phd', 'doctorado', 'ingeniería', 'ingenieria', 'carrera', 'educación', 'education', 'educacion'];
   let capture = false;
   const eduLines: string[] = [];
-  let sectionCount = 0;
 
   for (const line of lines) {
     const lower = line.toLowerCase();
@@ -141,12 +176,20 @@ function extractEducation(text: string): string | undefined {
       continue;
     }
     if (capture) {
-      if (lower.includes('certificaciones') || lower.includes('certifications') || lower.includes('habilidades') || lower.includes('skills')) {
+      if (
+        lower.includes('certificaciones') ||
+        lower.includes('certifications') ||
+        lower.includes('habilidades') ||
+        lower.includes('skills') ||
+        lower.includes('proyectos') ||
+        lower.includes('projects') ||
+        lower.includes('experiencia') ||
+        lower.includes('experience') ||
+        lower.includes('idiomas') ||
+        lower.includes('languages')
+      ) {
         break;
       }
-      if (lower.includes('proyectos') || lower.includes('projects')) break;
-      if (lower.includes('experiencia') || lower.includes('experience')) break;
-      if (lower.includes('idiomas') || lower.includes('languages')) break;
       eduLines.push(line);
     }
   }
@@ -156,71 +199,38 @@ function extractEducation(text: string): string | undefined {
     : undefined;
 }
 
-function extractCertifications(text: string): string[] {
-  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-  const certs: string[] = [];
-  let capture = false;
-  for (const line of lines) {
-    const lower = line.toLowerCase();
-    if (lower.includes('certificaciones') || lower.includes('certifications')) {
-      capture = true;
-      continue;
-    }
-    if (capture) {
-      if (lower.includes('habilidades') || lower.includes('skills') || lower.includes('idiomas') || lower.includes('languages')) break;
-      if (lower.includes('proyectos') || lower.includes('projects')) break;
-      if (lower.includes('educación') || lower.includes('education')) break;
-      if (line.length > 5 && line.length < 100) certs.push(line);
-    }
-  }
-  return certs;
-}
-
-function extractProjects(text: string): string[] {
-  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-  const projects: string[] = [];
-  let capture = false;
-  for (const line of lines) {
-    const lower = line.toLowerCase();
-    if (lower.includes('proyectos') || lower.includes('projects')) {
-      capture = true;
-      continue;
-    }
-    if (capture) {
-      if (lower.includes('educación') || lower.includes('education') || lower.includes('educacion')) break;
-      if (lower.includes('certificaciones') || lower.includes('certifications')) break;
-      if (lower.includes('habilidades') || lower.includes('skills')) break;
-      if (lower.includes('experiencia') || lower.includes('experience')) break;
-      if (line.length > 3) projects.push(line);
-    }
-  }
-  return projects;
+function titleCaseRole(raw: string): string {
+  return raw
+    .trim()
+    .split(/\s+/)
+    .map(w => (w.toLowerCase() === 'bi' || w.toLowerCase() === 'qa' || w.toLowerCase() === 'ti'
+      ? w.toUpperCase()
+      : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()))
+    .join(' ');
 }
 
 function extractTargetRoles(text: string): string[] {
-  const lower = text.toLowerCase();
   const roles = new Set<string>();
-
-  // Check the RESUMEN/professional summary
-  if (lower.includes('data analyst') || lower.includes('junior data analyst')) {
-    roles.add('Data Analyst');
-    roles.add('Junior Data Analyst');
-  }
+  const existingLower = new Set<string>();
 
   const rolePatterns = [
-    /\b(?:data|business|bi|reporting|analytics)\s*(?:analyst|engineer|scientist|developer|specialist|manager|consultant)\b/gi,
-    /\b(?:analista|ingeniero|científico|consultor)\s*(?:de\s+)?(?:datos|negocios|bi|reporting|inteligencia)\b/gi,
+    /\b(?:junior\s+)?(?:data|business|bi|reporting|analytics|qa|product|systems)\s+(?:analyst|engineer|scientist|developer|specialist|manager|consultant)\b/gi,
+    /\b(?:frontend|front-end|backend|back-end|full[\s-]?stack|software|web|mobile|cloud|devops)\s+(?:developer|engineer|architect)\b/gi,
+    /\b(?:desarrollador(?:a)?|ingenier[oa]|analista|científic[oa]|consultor(?:a)?)\s+(?:de\s+)?(?:datos|negocios|bi|reporting|inteligencia|software|sistemas|frontend|backend|full[\s-]?stack|qa|calidad|procesos)\b/gi,
   ];
+
   for (const pattern of rolePatterns) {
     for (const match of text.matchAll(pattern)) {
-      roles.add(match[0].charAt(0).toUpperCase() + match[0].slice(1).toLowerCase());
+      const formatted = titleCaseRole(match[0]);
+      const key = formatted.toLowerCase();
+      if (!existingLower.has(key)) {
+        existingLower.add(key);
+        roles.add(formatted);
+      }
     }
   }
 
-  const targetRoles = ['Data Analyst', 'Analista de datos', 'BI Analyst', 'Analista BI', 'Power BI Analyst', 'Junior Data Analyst'];
-  const result = targetRoles.filter(r => lower.includes(r.toLowerCase()));
-  if (result.length === 0) result.push('Data Analyst', 'Analista de datos');
-  return [...new Set(result)];
+  return Array.from(roles);
 }
 
 function extractLocations(text: string): string[] {
@@ -230,36 +240,32 @@ function extractLocations(text: string): string[] {
   return found.map(l => l.charAt(0).toUpperCase() + l.slice(1));
 }
 
-function extractAvoidKeywords(text: string): string[] {
+function extractAvoidKeywords(seniority: 'junior' | 'mid' | 'senior'): string[] {
+  if (seniority === 'senior') {
+    return ['practicante', 'trainee', 'pasante'];
+  }
+  if (seniority === 'mid') {
+    return ['director', 'principal', 'staff', 'practicante'];
+  }
   return ['senior', 'lead', 'manager', 'director', 'architect', 'principal', 'staff'];
 }
 
 export async function parseCV(filePath: string): Promise<Partial<Profile>> {
   const text = await extractTextFromPDF(filePath);
-  const skills = extractSkillsFromSection(text);
-  return {
-    name: extractName(text),
-    seniority: extractSeniority(text),
-    experience: parseDateRange(text),
-    skills,
-    targetRoles: extractTargetRoles(text),
-    preferredLocations: extractLocations(text),
-    avoidKeywords: extractAvoidKeywords(text),
-    education: extractEducation(text),
-    cvPath: filePath,
-    searchMode: 'busqueda_activa',
-  };
+  const parsed = await parseCVFromText(text);
+  return { ...parsed, cvPath: filePath };
 }
 
 export async function parseCVFromText(text: string): Promise<Partial<Profile>> {
+  const seniority = extractSeniority(text);
   return {
     name: extractName(text),
-    seniority: extractSeniority(text),
+    seniority,
     experience: parseDateRange(text),
     skills: extractSkillsFromSection(text),
     targetRoles: extractTargetRoles(text),
     preferredLocations: extractLocations(text),
-    avoidKeywords: extractAvoidKeywords(text),
+    avoidKeywords: extractAvoidKeywords(seniority),
     education: extractEducation(text),
     searchMode: 'busqueda_activa',
   };

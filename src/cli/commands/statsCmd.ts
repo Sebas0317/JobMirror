@@ -1,23 +1,18 @@
-import { PrismaClient } from '@prisma/client';
-import { bold, dim, green, yellow, red, cyan, table, divider } from '../renderer.ts';
-
-const prisma = new PrismaClient();
+import { prisma } from '../../db/prisma.ts';
+import { bold, dim, green, red, table, divider } from '../renderer.ts';
 
 export async function stats() {
-  const totalVacancies = await prisma.vacancy.count();
-  const totalFeedbacks = await prisma.feedback.count();
-  const feedbacksByStatus = await prisma.feedback.groupBy({
-    by: ['status'],
-    _count: true,
-  });
-  const bySource = await prisma.vacancy.groupBy({
-    by: ['source'],
-    _count: true,
-  });
-  const avgScore = await prisma.vacancy.aggregate({ _avg: { score: true } });
-  const profile = await prisma.profile.findFirst();
+  const [totalVacancies, totalFeedbacks, feedbacksByStatus, bySource, avgScore, profile] =
+    await Promise.all([
+      prisma.vacancy.count(),
+      prisma.feedback.count(),
+      prisma.feedback.groupBy({ by: ['status'], _count: true }),
+      prisma.vacancy.groupBy({ by: ['source'], _count: true }),
+      prisma.vacancy.aggregate({ _avg: { score: true } }),
+      prisma.profile.findFirst(),
+    ]);
 
-  console.log(`\n${bold('JOB MONITOR — STATS')}`);
+  console.log(`\n${bold('JOBMIRROR — STATS')}`);
   console.log(divider());
 
   console.log(`  ${dim('Perfil:')}       ${profile ? green(profile.name) : red('Sin perfil')}`);
@@ -28,17 +23,16 @@ export async function stats() {
 
   if (bySource.length > 0) {
     console.log(`  ${bold('VACANTES POR FUENTE')}`);
-    const rows = bySource.map(s => [s.source.padEnd(16), s._count.toString().padStart(4)]);
+    const rows = bySource.map(s => [s.source, s._count.toString()]);
     console.log(table(['Fuente', 'Count'], rows));
     console.log();
   }
 
   if (feedbacksByStatus.length > 0) {
     console.log(`  ${bold('FEEDBACKS POR ESTADO')}`);
-    const rows = feedbacksByStatus.map(f => [f.status.padEnd(16), f._count.toString().padStart(4)]);
+    const rows = feedbacksByStatus.map(f => [f.status, f._count.toString()]);
     console.log(table(['Estado', 'Count'], rows));
   }
 
   console.log(divider());
-  await prisma.$disconnect();
 }

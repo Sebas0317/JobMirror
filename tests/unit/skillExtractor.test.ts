@@ -16,7 +16,7 @@ jest.mock('../../src/core/skillExtractor', () => {
 });
 
 test('extracts canonical skills from free text', () => {
-  const text = `We need experience with SQL and Python. Familiarity with Business Intelligence tools like Power BI is a plus.`;
+  const text = "We need experience with SQL and Python. Familiarity with Business Intelligence tools like Power BI is a plus.";
   const result = extractSkills(text);
   expect(result).toContain('sql');
   expect(result).toContain('python');

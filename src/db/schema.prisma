@@ -1,6 +1,6 @@
 datasource db {
   provider = "sqlite"
-  url      = "file:../data/jobmonitor.db"
+  url      = env("DATABASE_URL")
 }
 
 generator client {
@@ -51,5 +51,5 @@ model Feedback {
   status    String   @default("PENDING")
   notes     String?
   createdAt DateTime @default(now())
-  vacancy   Vacancy  @relation(fields: [vacancyId], references: [id])
+  vacancy   Vacancy  @relation(fields: [vacancyId], references: [id], onDelete: Cascade)
 }

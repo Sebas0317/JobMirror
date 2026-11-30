@@ -1,23 +1,28 @@
 import type { Vacancy } from '../models/Vacancy.ts';
+import type { RawVacancy } from '../adapters/types.ts';
+
+function parseValidDate(value: unknown): Date | undefined {
+  if (!value) return undefined;
+  const date = value instanceof Date ? value : new Date(String(value));
+  return Number.isNaN(date.getTime()) ? undefined : date;
+}
 
 /**
- * Normalizer that converts raw data from adapters into the canonical Vacancy
- * shape used throughout the application.
- *
- * For the MVP the adapters already return objects that match the `Vacancy`
- * interface, so this function simply copies the fields and performs a few
- * sanity checks. When real scrapers are added this is the place to map the
- * heterogeneous structures.
+ * Normalizes raw adapter payloads into the canonical Vacancy shape used
+ * across scoring, persistence, CLI, and API layers.
  */
-export function normalize(raw: any): Vacancy {
+export function normalize(raw: Partial<RawVacancy> & { publishedAt?: string | Date }): Vacancy {
   return {
-    title: raw.title ?? '',
-    company: raw.company ?? '',
-    location: raw.location,
+    title: (raw.title ?? '').trim(),
+    company: (raw.company ?? '').trim(),
+    location: raw.location?.trim() || undefined,
     description: raw.description ?? '',
-      requirements: raw.requirements ?? undefined,
-    url: raw.url ?? '',
-      source: raw.source ?? 'mock',
-    publishedAt: raw.datePosted ? new Date(raw.datePosted) : undefined,
-  } as Vacancy;
+    requirements: raw.requirements ?? undefined,
+    url: (raw.url ?? '').trim(),
+    source: raw.source ?? 'mock',
+    salary: raw.salary?.trim() || undefined,
+    contractType: raw.contractType?.trim() || undefined,
+    experienceRequired: raw.experienceRequired?.trim() || undefined,
+    publishedAt: parseValidDate(raw.datePosted ?? raw.publishedAt),
+  };
 }

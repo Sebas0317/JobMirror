@@ -1,79 +1,111 @@
 import type { Vacancy } from '../models/Vacancy.ts';
 import type { Profile } from '../models/Profile.ts';
-import { extractSkills } from './skillExtractor.ts';
 import { analyseRisk } from './riskAnalyzer.ts';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 
-// Load scoring configuration from config/scoring.json, fallback to defaults if missing
-const configPath = resolve(process.cwd(), 'config', 'scoring.json');
-let scoringConfig: any;
-try {
-  const raw = readFileSync(configPath, 'utf-8');
-  scoringConfig = JSON.parse(raw);
-} catch (e) {
-  // Default values matching original hardcoded logic
-  scoringConfig = {
-    activeSearch: {
-      compatibility: 0.35,
-      transferability: 0.40,
-      growth: 0.20,
-      strategicBonus: 80,
-      riskPenaltyPerMissing: 15,
-      seniorityMismatchPenalty: 10,
-    },
-    idealCareer: {
-      compatibility: 0.50,
-      transferability: 0.30,
-      growth: 0.15,
-      strategicBonus: 80,
-      riskPenaltyPerMissing: 15,
-      seniorityMismatchPenalty: 10,
-    },
-  };
+interface ModeScoringConfig {
+  compatibility: number;
+  transferability: number;
+  growth: number;
+  strategicBonus: number;
+  riskPenaltyPerMissing: number;
+  seniorityMismatchPenalty: number;
 }
+
+interface ScoringConfig {
+  activeSearch: ModeScoringConfig;
+  idealCareer: ModeScoringConfig;
+}
+
+const DEFAULT_SCORING_CONFIG: ScoringConfig = {
+  activeSearch: {
+    compatibility: 0.45,
+    transferability: 0.30,
+    growth: 0.25,
+    strategicBonus: 15,
+    riskPenaltyPerMissing: 10,
+    seniorityMismatchPenalty: 15,
+  },
+  idealCareer: {
+    compatibility: 0.55,
+    transferability: 0.25,
+    growth: 0.20,
+    strategicBonus: 15,
+    riskPenaltyPerMissing: 15,
+    seniorityMismatchPenalty: 15,
+  },
+};
+
+function loadScoringConfig(): ScoringConfig {
+  const configPath = resolve(process.cwd(), 'config', 'scoring.json');
+  try {
+    const raw = readFileSync(configPath, 'utf-8');
+    const parsed = JSON.parse(raw) as Partial<ScoringConfig>;
+    return {
+      activeSearch: { ...DEFAULT_SCORING_CONFIG.activeSearch, ...parsed.activeSearch },
+      idealCareer: { ...DEFAULT_SCORING_CONFIG.idealCareer, ...parsed.idealCareer },
+    };
+  } catch {
+    return DEFAULT_SCORING_CONFIG;
+  }
+}
+
+const scoringConfig = loadScoringConfig();
 
 function parseSkills(skills: string | string[] | undefined | null): string[] {
   if (!skills) return [];
   if (Array.isArray(skills)) return skills;
-  try { return JSON.parse(skills); } catch { return []; }
+  try {
+    const parsed: unknown = JSON.parse(skills);
+    return Array.isArray(parsed) ? parsed.filter((s): s is string => typeof s === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function getGrowthScore(seniority: string): number {
+  if (seniority === 'junior') return 90;
+  if (seniority === 'mid') return 70;
+  return 50;
 }
 
 export function scoreVacancy(v: Vacancy, p: Profile) {
-  const profileSkillNames = p.skills.map(s => s.name.toLowerCase());
+  const profileSkills = Array.isArray(p.skills) ? p.skills : [];
+  const profileSkillNames = new Set(profileSkills.map(s => s.name.toLowerCase()));
   const vacancySkills = parseSkills(v.skillsExtracted);
 
-  const matched = vacancySkills.filter(s => profileSkillNames.includes(s.toLowerCase()));
-  const compatibility = vacancySkills.length
+  const matched = vacancySkills.filter(s => profileSkillNames.has(s.toLowerCase()));
+  const missing = vacancySkills.filter(s => !profileSkillNames.has(s.toLowerCase()));
+
+  const compatibility = vacancySkills.length > 0
     ? (matched.length / vacancySkills.length) * 100
     : 0;
 
-  const transfer = vacancySkills.length
-    ? ((vacancySkills.length - matched.length) / vacancySkills.length) * 80
+  // Transferability rewards partial overlap (you already have a base to bridge remaining skills).
+  // Matching 0 skills yields 0 transferability instead of artificially inflating unrelated jobs.
+  const transfer = vacancySkills.length > 0 && matched.length > 0
+    ? Math.min(100, (matched.length / vacancySkills.length) * 60 + 20)
     : 0;
 
-  const seniorityMap: Record<string, number> = { junior: 1, mid: 2, senior: 3 };
-  const profileLevel = seniorityMap[p.seniority] ?? 1;
-  const growth = profileLevel === 1 ? 90 : profileLevel === 2 ? 70 : 50;
+  const growth = getGrowthScore(p.seniority ?? 'junior');
 
   const { missingMandatory, seniorityMismatch } = analyseRisk(v, p);
   const mode = p.searchMode === 'busqueda_activa' ? 'activeSearch' : 'idealCareer';
   const cfg = scoringConfig[mode];
   const riskPenalty =
     missingMandatory * cfg.riskPenaltyPerMissing +
-    (seniorityMismatch * cfg.seniorityMismatchPenalty);
-
-  const compatWeight = cfg.compatibility;
-  const transferWeight = cfg.transferability;
-  const growthWeight = cfg.growth;
-  const strategicBonus = cfg.strategicBonus;
+    seniorityMismatch * cfg.seniorityMismatchPenalty;
 
   const rawScore =
-    compatibility * compatWeight +
-    transfer * transferWeight +
-    growth * growthWeight;
+    compatibility * cfg.compatibility +
+    transfer * cfg.transferability +
+    growth * cfg.growth;
 
-  const strategic = v.company.toLowerCase().includes('tech') ? strategicBonus : 0;
+  const companyName = (v.company ?? '').toLowerCase();
+  const strategic = /\b(tech|tecnolog|software|data|analytics|digital)\b/i.test(companyName)
+    ? cfg.strategicBonus
+    : 0;
 
   const finalScore = Math.max(0, Math.min(100, rawScore + strategic - riskPenalty));
 
@@ -86,7 +118,7 @@ export function scoreVacancy(v: Vacancy, p: Profile) {
       strategic,
       riskPenalty,
       matchedSkills: matched,
-      missingSkills: vacancySkills.filter(s => !matched.includes(s)),
+      missingSkills: missing,
     },
   };
 }

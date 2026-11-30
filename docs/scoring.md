@@ -1,45 +1,31 @@
 # Scoring Engine Details
 
-The scoring engine combines four orthogonal sub‑scores to produce a final 0‑100 ranking for each vacancy.  The implementation lives in `src/core/scoringEngine.ts`.
+The scoring engine (`src/core/scoringEngine.ts`) computes a **0–100** score for every vacancy relative to the active user profile. Custom weights can optionally be provided in `config/scoring.json`.
 
-## Sub‑scores
-| Name | Weight | Description |
-|------|--------|-------------|
-| **Compatibility** | **0.5** | Intersection between the user profile's skills and the extracted vacancy skills.  Calculated as `matched / totalVacancySkills * 100`.
-| **Transfer** | **0.3** | Potential learning value: proportion of vacancy skills **not** owned by the profile, scaled to a maximum of 80 points.
-| **Growth** | **0.15** | Heuristic based on seniority (`junior` → 90, `mid` → 70, `senior` → 50).
-| **Risk Penalty** | **0.05** (subtracted) | Penalties for missing mandatory skills (e.g., *SAP*) and seniority mismatches.  Each missing mandatory skill adds 15 points, each seniority mismatch adds 10 points.
+## Dimensions & Default Weights
 
-## Calculation Flow
-```ts
-const compatibility = vacancySkills.length
-  ? (matched.length / vacancySkills.length) * 100
-  : 0;
-const transfer = vacancySkills.length
-  ? ((vacancySkills.length - matched.length) / vacancySkills.length) * 80
-  : 0;
-const growth = /* based on profile.seniority */;
-const { missingMandatory, seniorityMismatch } = analyseRisk(vacancy, profile);
-const riskPenalty = missingMandatory * 15 + seniorityMismatch * 10;
+| Dimension | `busqueda_activa` | `carrera_ideal` | Formula |
+| :--- | :---: | :---: | :--- |
+| **Compatibility** | `0.45` | `0.55` | `(matchedSkills / totalVacancySkills) * 100` |
+| **Transferability** | `0.30` | `0.25` | `matched > 0 ? min(100, (matched / total) * 60 + 20) : 0` |
+| **Growth** | `0.25` | `0.20` | `junior → 90`, `mid → 70`, `senior → 50` |
+| **Strategic Bonus** | `+15` | `+15` | Added when employer matches tech/data/software keywords |
+| **Risk Penalty** | `-10` / `-15` | `-15` / `-15` | Subtracted per missing mandatory skill and seniority mismatch |
 
-const rawScore = compatibility * 0.5 + transfer * 0.3 + growth * 0.15;
-const finalScore = Math.max(0, rawScore - riskPenalty);
+```text
+finalScore = clamp(0, 100, rawScore + strategic - riskPenalty)
 ```
 
-The function returns:
-```ts
-return {
-  score: Number(finalScore.toFixed(2)),
-  breakdown: {
-    compatibility,
-    transfer,
-    growth,
-    riskPenalty,
-    matchedSkills,
-    missingSkills,
-  },
-};
-```
+## Classification & Recommendations (`src/core/recommendationEngine.ts`)
 
-## Explainability
-The `breakdown` object is sent to the frontend so the UI can display a transparent justification for each vacancy's ranking.
+1. **Match Type (`classifyMatch`)**:
+   - `directa`: Title matches any of the user's `targetRoles` or configured `directaKeywords` in `config/match-rules.json`.
+   - `transferible`: Title matches `transferibleKeywords` OR `compatibility >= 50%`.
+   - `baja_relacion`: All other postings.
+
+2. **Recommendation (`getRecommendation`)**:
+   - Returns `IGNORAR` immediately if title matches `avoidKeywords` or is clearly senior for a junior profile.
+   - Otherwise maps `(score, missingSkills, matchType, searchMode)` to `APLICAR`, `PREPARAR`, `REVISAR`, or `IGNORAR`.
+
+3. **Automatic Rescoring**:
+   - Uploading or syncing a CV (`POST /api/profile/save` or `npm run cv:sync`) triggers `rescoreAllVacancies()` so all stored vacancies reflect the updated profile immediately.

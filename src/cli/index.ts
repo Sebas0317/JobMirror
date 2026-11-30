@@ -1,3 +1,6 @@
+import { loadEnv } from '../config/loadEnv.ts';
+loadEnv();
+
 import { scan } from './commands/scan.ts';
 import { today } from './commands/today.ts';
 import { analyze } from './commands/analyze.ts';
@@ -6,10 +9,11 @@ import { sourcesCmd } from './commands/sourcesCmd.ts';
 import { feedbackCmd } from './commands/feedbackCmd.ts';
 import { stats } from './commands/statsCmd.ts';
 import { feed } from './commands/feed.ts';
-import { bold, cyan, dim, green, red, yellow } from './renderer.ts';
+import { bold, cyan, dim, red } from './renderer.ts';
+import { prisma } from '../db/prisma.ts';
 
 const USAGE = `
-${bold('JOB MONITOR AI')} ${dim('v0.2.0 — Personal Job Intelligence')}
+${bold('JOBMIRROR')} ${dim('v1.0.0 — Personal Job Intelligence')}
 
 ${bold('USO')}
   job-monitor ${dim('<comando>')} [${dim('args')}]
@@ -33,7 +37,7 @@ ${bold('EJEMPLOS')}
   ${dim('job-monitor feed elempleo')}
   ${dim('job-monitor analyze 42')}
   ${dim('job-monitor profile upload ./cv.pdf')}
-  ${dim('job-monitor sources enable linkedin')}
+  ${dim('job-monitor sources enable computrabajo')}
   ${dim('job-monitor feedback 42 APPLIED')}
 `;
 
@@ -83,9 +87,12 @@ async function main() {
         console.log(red(`Comando desconocido: ${command}`));
         console.log(USAGE);
     }
-  } catch (err: any) {
-    console.error(red('Error:'), err.message ?? err);
-    process.exit(1);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(red('Error:'), message);
+    process.exitCode = 1;
+  } finally {
+    await prisma.$disconnect();
   }
 }
 

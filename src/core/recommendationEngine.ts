@@ -1,63 +1,75 @@
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
 import type { Vacancy } from '../models/Vacancy.ts';
 
 export type Recommendation = 'APLICAR' | 'PREPARAR' | 'REVISAR' | 'IGNORAR';
 
 export type MatchType = 'directa' | 'transferible' | 'baja_relacion';
 
-const DIRECTA_KEYWORDS = [
-  'data analyst', 'analista de datos', 'bi analyst', 'analista bi',
-  'reporting analyst', 'analista reporting', 'business intelligence',
-  'data specialist', 'analytics', 'inteligencia de negocios',
-  'analista de inteligencia', 'analista de informacion',
-  'analisis de datos', 'análisis de datos',
-  'data engineer', 'ingeniero de datos', 'data scientist',
-  'power bi', 'tableau', 'etl', 'data warehouse',
-  'big data', 'datos masivos', 'data analytics',
-  'dashboard', 'data viz', 'visualizacion datos',
-  'data management', 'gestión de datos', 'data governance',
-  'calidad de datos', 'data quality', 'data lake',
-  'data mining', 'mineria de datos', 'minería de datos',
-  'científico de datos',
-];
+interface MatchRulesConfig {
+  directaKeywords: string[];
+  transferibleKeywords: string[];
+}
 
-const TRANSFERIBLE_KEYWORDS = [
-  'analista de sistemas', 'analista de procesos', 'analista funcional',
-  'analista de reportes', 'analista reporting', 'soporte ti',
-  'analista tecnologia', 'analista informacion', 'auditor ti',
-  'analista datos', 'analista bi', 'cloud', 'desarrollador',
-  'ingeniero datos', 'analista inventarios', 'analista planeacion',
-  'analista administrativo', 'auxiliar administrativo',
-  'analista de marketing', 'analista comercial',
-  'analista financiero', 'coordinador financiero',
-  'analista contable', 'auxiliar contable',
-  'analista de logistica', 'analista logistico', 'auxiliar de logistica',
-  'analista de gestion', 'gestion documental',
-  'analista de negocio', 'business analyst',
-  'analista de calidad', 'analista calidad',
-  'analista compras', 'analista de compras',
-  'asistente administrativo', 'asistente contable',
-  'analista nomina', 'analista de nómina', 'asistente rh',
-  'analista de cartera', 'responsable de cartera',
-  'auxiliar de almacen', 'auxiliar almacen',
-  'coordinador de operaciones', 'coordinador operaciones',
-  'analista de planeacion', 'planeación',
-  'auxiliar de novedades', 'auxiliar novedades',
-  'practicante administrativo', 'practicante contable',
-  'practicante datos', 'practicante data',
-  'practicante sistemas',
-];
+const DEFAULT_MATCH_RULES: MatchRulesConfig = {
+  directaKeywords: [
+    'data analyst', 'analista de datos', 'bi analyst', 'analista bi',
+    'business intelligence', 'data engineer', 'data scientist',
+  ],
+  transferibleKeywords: [
+    'analista de sistemas', 'analista de procesos', 'analista funcional',
+    'business analyst', 'desarrollador', 'developer', 'soporte ti',
+  ],
+};
+
+function loadMatchRules(): MatchRulesConfig {
+  const rulesPath = resolve(process.cwd(), 'config', 'match-rules.json');
+  try {
+    const raw = readFileSync(rulesPath, 'utf-8');
+    const parsed = JSON.parse(raw) as Partial<MatchRulesConfig>;
+    return {
+      directaKeywords: Array.isArray(parsed.directaKeywords)
+        ? parsed.directaKeywords.map(k => k.toLowerCase())
+        : DEFAULT_MATCH_RULES.directaKeywords,
+      transferibleKeywords: Array.isArray(parsed.transferibleKeywords)
+        ? parsed.transferibleKeywords.map(k => k.toLowerCase())
+        : DEFAULT_MATCH_RULES.transferibleKeywords,
+    };
+  } catch {
+    return DEFAULT_MATCH_RULES;
+  }
+}
+
+const matchRules = loadMatchRules();
+
+function parseExtractedSkills(raw: string | string[] | null | undefined): string[] {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((s): s is string => typeof s === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 export function classifyMatch(vacancy: Vacancy, targetRoles: string[]): MatchType {
   const title = (vacancy.title ?? '').toLowerCase();
 
-  const targetMatch = targetRoles.some(r => title.includes(r.toLowerCase()));
+  // 1. User's own target roles always take priority (domain-agnostic)
+  const targetMatch = targetRoles.some(r => r.trim().length > 0 && title.includes(r.toLowerCase()));
   if (targetMatch) return 'directa';
 
-  const directaHit = DIRECTA_KEYWORDS.some(kw => title.includes(kw));
+  // 2. Fallback to configured match rules
+  const directaHit = matchRules.directaKeywords.some(kw => title.includes(kw));
   if (directaHit) return 'directa';
 
-  const transferibleHit = TRANSFERIBLE_KEYWORDS.some(kw => title.includes(kw));
+  const transferibleHit = matchRules.transferibleKeywords.some(kw => title.includes(kw));
   if (transferibleHit) return 'transferible';
+
+  // 3. Skill overlap fallback for non-data roles when title didn't match static keywords
+  const compatibility = vacancy.compatibility ?? 0;
+  if (compatibility >= 50) return 'transferible';
 
   return 'baja_relacion';
 }
@@ -65,7 +77,7 @@ export function classifyMatch(vacancy: Vacancy, targetRoles: string[]): MatchTyp
 export function getCareerPath(profileTargetRoles: string[], matchType: MatchType): string[] {
   if (matchType === 'directa') return profileTargetRoles;
   if (matchType === 'transferible') {
-    return [`${profileTargetRoles[0] ?? 'Analista'}`, ...profileTargetRoles];
+    return ['Rol Transferible', ...profileTargetRoles];
   }
   return ['Entrada', ...profileTargetRoles];
 }
@@ -76,26 +88,26 @@ export function getRecommendation(
   profileSeniority: string,
   avoidKeywords: string[],
   targetRoles: string[] = [],
-  searchMode: string = 'busqueda_activa',
+  searchMode = 'busqueda_activa',
 ): Recommendation {
   const titleLower = (vacancy.title ?? '').toLowerCase();
   for (const kw of avoidKeywords) {
-    if (titleLower.includes(kw.toLowerCase())) {
+    if (kw && titleLower.includes(kw.toLowerCase())) {
       return 'IGNORAR';
     }
+  }
+
+  if (profileSeniority === 'junior' && /\b(senior|sr\.?|lead|principal|director)\b/i.test(titleLower)) {
+    return 'IGNORAR';
   }
 
   const score = vacancy.score ?? 0;
   const matchType = classifyMatch(vacancy, targetRoles);
 
-  const extractedSkills: string[] = vacancy.skillsExtracted
-    ? (Array.isArray(vacancy.skillsExtracted)
-      ? vacancy.skillsExtracted
-      : JSON.parse(vacancy.skillsExtracted as string))
-    : [];
-  const profileSkillNames = profileSkills.map(s => s.name.toLowerCase());
+  const extractedSkills = parseExtractedSkills(vacancy.skillsExtracted);
+  const profileSkillNames = new Set(profileSkills.map(s => s.name.toLowerCase()));
   const missingCritical = extractedSkills.filter(
-    s => !profileSkillNames.includes(s.toLowerCase())
+    s => !profileSkillNames.has(s.toLowerCase())
   );
 
   if (searchMode === 'carrera_ideal') {
@@ -111,4 +123,37 @@ export function getRecommendation(
   if (score >= 55 && missingCritical.length <= 2) return 'PREPARAR';
   if (score >= 35 && missingCritical.length <= 4) return 'REVISAR';
   return 'IGNORAR';
+}
+
+export interface VacancyInsights {
+  matchType: MatchType;
+  recommendation: Recommendation;
+  careerPath: string[];
+}
+
+export function computeVacancyInsights(
+  vacancy: Vacancy,
+  profile: {
+    skills: { name: string; rating: number }[];
+    seniority: string;
+    avoidKeywords: string[];
+    targetRoles: string[];
+    searchMode: string;
+  } | null,
+): VacancyInsights {
+  const targetRoles = profile?.targetRoles ?? [];
+  const matchType = classifyMatch(vacancy, targetRoles);
+  const careerPath = getCareerPath(targetRoles, matchType);
+  const recommendation = profile
+    ? getRecommendation(
+        vacancy,
+        profile.skills,
+        profile.seniority,
+        profile.avoidKeywords,
+        targetRoles,
+        profile.searchMode,
+      )
+    : 'REVISAR';
+
+  return { matchType, recommendation, careerPath };
 }

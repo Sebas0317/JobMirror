@@ -1,13 +1,21 @@
-import { BaseAdapter } from './BaseAdapter.ts';
+import type { BaseAdapter } from './BaseAdapter.ts';
 import { ComputrabajoAdapter } from './computrabajo.ts';
 import { ElempleoAdapter } from './elempleo.ts';
 import { MagnetoAdapter } from './magneto.ts';
+import { GetOnBoardAdapter } from './getonbrd.ts';
+import { MichaelPageAdapter } from './michaelpage.ts';
+import { TalentAdapter } from './talent.ts';
+import { GoogleJobsAdapter } from './googleJobs.ts';
 import type { AdapterInfo } from './types.ts';
 
 const adapters: BaseAdapter[] = [
   new ComputrabajoAdapter(),
   new ElempleoAdapter(),
   new MagnetoAdapter(),
+  new GetOnBoardAdapter(),
+  new MichaelPageAdapter(),
+  new TalentAdapter(),
+  new GoogleJobsAdapter(),
 ];
 
 const adapterMap = new Map<string, BaseAdapter>();

@@ -1,8 +1,15 @@
-import { PrismaClient } from '@prisma/client';
-import { getRecommendation, classifyMatch, getCareerPath } from '../../core/recommendationEngine.ts';
-import { bold, dim, green, red, yellow, cyan, table, divider, scoreColor, recommendationBadge, matchTypeBadge } from '../renderer.ts';
+import { prisma } from '../../db/prisma.ts';
+import { getRecommendation, classifyMatch } from '../../core/recommendationEngine.ts';
+import { bold, dim, red, cyan, table, divider, scoreColor, recommendationBadge, matchTypeBadge } from '../renderer.ts';
 
-const prisma = new PrismaClient();
+function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
 
 export async function feed(args: string[]) {
   const sourceFilter = args[0]?.toLowerCase();
@@ -13,11 +20,11 @@ export async function feed(args: string[]) {
     return;
   }
 
-  const profileSkills: { name: string; rating: number }[] = JSON.parse(profile.skills);
+  const profileSkills = safeJsonParse<{ name: string; rating: number }[]>(profile.skills, []);
   const profileSeniority = profile.seniority;
-  const avoidKeywords: string[] = JSON.parse(profile.avoidKeywords || '[]');
-  const targetRoles: string[] = JSON.parse(profile.targetRoles || '[]');
-  const searchMode = (profile as any).searchMode ?? 'busqueda_activa';
+  const avoidKeywords = safeJsonParse<string[]>(profile.avoidKeywords, []);
+  const targetRoles = safeJsonParse<string[]>(profile.targetRoles, []);
+  const searchMode = profile.searchMode ?? 'busqueda_activa';
 
   const where = sourceFilter ? { source: sourceFilter } : {};
   const total = await prisma.vacancy.count({ where });
@@ -37,7 +44,7 @@ export async function feed(args: string[]) {
 
   const validSources = [...new Set(vacancies.map(v => v.source).filter(Boolean))];
 
-  console.log(`\n${bold('JOB MONITOR — FEED')}`);
+  console.log(`\n${bold('JOBMIRROR — FEED')}`);
   console.log(divider());
   console.log(`${dim('Total en DB:')} ${total} vacantes`);
   if (sourceFilter) {
@@ -48,17 +55,19 @@ export async function feed(args: string[]) {
   console.log(`${dim('Mostrando:')}  ${vacancies.length} más recientes`);
   console.log();
 
-  const headers = ['#', 'Vacante', 'Empresa', 'Fuente', 'Tipo', 'Score', 'Recom.'];
-  const rows = vacancies.map((v, i) => {
+  const headers = ['ID', 'Vacante', 'Empresa', 'Fuente', 'Tipo', 'Score', 'Recom.'];
+  const rows = vacancies.map((v) => {
     const rec = getRecommendation(v, profileSkills, profileSeniority, avoidKeywords, targetRoles, searchMode);
     const mtype = classifyMatch(v, targetRoles);
+    const title = v.title.length > 30 ? v.title.slice(0, 28) + '..' : v.title;
+    const company = (v.company || '').length > 16 ? v.company.slice(0, 14) + '..' : (v.company || '—');
     return [
-      (i + 1).toString().padStart(2),
-      v.title.length > 30 ? v.title.slice(0, 28) + '..' : v.title.padEnd(30),
-      (v.company || '').length > 16 ? v.company.slice(0, 14) + '..' : (v.company || '').padEnd(16),
-      (v.source || '').padEnd(12),
-      matchTypeBadge(mtype).padEnd(12),
-      scoreColor(Math.round(v.score ?? 0)).padStart(4) + dim('/100'),
+      v.id.toString(),
+      title,
+      company,
+      v.source || '—',
+      matchTypeBadge(mtype),
+      scoreColor(Math.round(v.score ?? 0)) + dim('/100'),
       recommendationBadge(rec),
     ];
   });
@@ -68,5 +77,4 @@ export async function feed(args: string[]) {
   console.log(dim('  Usa: job-monitor feed <fuente>   — filtrar por fuente'));
   console.log(dim('       job-monitor analyze <id>    — ver detalle'));
   console.log(divider());
-  await prisma.$disconnect();
 }

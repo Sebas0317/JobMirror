@@ -1,20 +1,11 @@
 import * as cheerio from 'cheerio';
 import { BaseAdapter } from './BaseAdapter.ts';
-import { parseRelativeDate } from './utils.ts';
+import { DEFAULT_HEADERS, parseRelativeDate } from './utils.ts';
 import type { RawVacancy, AdapterConfig, ListingItem } from './types.ts';
 
-// Base headers for Computrabajo (without User-Agent, which will be added randomly by BaseAdapter)
-const COMPUTRABOJO_BASE_HEADERS = {
-  'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-  'Accept-Language': 'es-CO,es;q=0.9,en;q=0.8',
-  'Accept-Encoding': 'gzip, deflate, br',
+const COMPUTRABAJO_BASE_HEADERS: Record<string, string> = {
+  ...DEFAULT_HEADERS,
   'Referer': 'https://co.computrabajo.com/',
-  'DNT': '1',
-  'Connection': 'keep-alive',
-  'Upgrade-Insecure-Requests': '1',
-  'Sec-Fetch-Dest': 'document',
-  'Sec-Fetch-Mode': 'navigate',
-  'Sec-Fetch-Site': 'same-origin',
 };
 
 export class ComputrabajoAdapter extends BaseAdapter {
@@ -23,7 +14,7 @@ export class ComputrabajoAdapter extends BaseAdapter {
   baseUrl = 'https://co.computrabajo.com/empleos-en-bogota-dc';
 
   protected getBaseHeaders(): Record<string, string> {
-    return COMPUTRABOJO_BASE_HEADERS;
+    return COMPUTRABAJO_BASE_HEADERS;
   }
 
   async fetchListings(page: number, cfg: AdapterConfig): Promise<ListingItem[]> {
@@ -32,7 +23,7 @@ export class ComputrabajoAdapter extends BaseAdapter {
       ? `https://co.computrabajo.com/empleos-en-${city}?by=publicationtime&page=${page}`
       : `https://co.computrabajo.com/empleos-en-${city}?by=publicationtime`;
 
-    const { data } = await this.http.get(url);
+    const { data } = await this.http.get<string>(url);
     const $ = cheerio.load(data);
 
     const items = $('.js-o-link, a[class*="title"], .t_offer_list .offer_title a, article a[href*="empleos"]');
@@ -42,21 +33,33 @@ export class ComputrabajoAdapter extends BaseAdapter {
     items.each((_i, el) => {
       const link = $(el).attr('href') || '';
       const title = $(el).text().trim();
+      if (!link || !title) return;
+
       const article = $(el).closest('article, .box, .offer, [class*="offer"], li');
       const company = article.find('a[offer-grid-article-company-url], a.fc_base.t_ellipsis, a[href*="empresa"]').first().text().trim();
-      const location = article.find('[class*="location"], [class*="ubicacion"], .fc_base, [class*="city"]').first().text().trim();
+      // Computrabajo puts location in <span class="mr10">; skip star ratings like "4,6" and the title
+      const candidateLocations = article
+        .find('p.fs16 span.mr10, span.mr10:not(.dIB), [class*="location"], [class*="ubicacion"], [class*="city"]')
+        .map((_idx, node) => $(node).text().trim())
+        .get()
+        .filter(txt => txt && txt !== title && !/^\d+[.,]\d+$/.test(txt));
+      const location = candidateLocations[0];
+      const listingSalary = article.find('span.dIB.mr10').first().text().trim();
+
       let dateText = article.find('.fs13.fc_aux').first().text().trim();
-      // fallback: look for common time selectors
       if (!dateText) {
         dateText = article.find('.time, [class*="time"], [class*="date"], .fc_aux').first().text().trim();
       }
-      const absoluteUrl = link.startsWith('http') ? link : `https://co.computrabajo.com${link}`;
+      // Strip volatile #lc=ListOffers-Score-N fragment so re-scans deduplicate reliably
+      const cleanLink = link.split('#')[0];
+      const absoluteUrl = cleanLink.startsWith('http') ? cleanLink : `https://co.computrabajo.com${cleanLink}`;
 
       listings.push({
         title,
         url: absoluteUrl,
         company: company || undefined,
-        location: location || undefined,
+        location,
+        salary: listingSalary.includes('$') ? listingSalary : undefined,
         datePosted: parseRelativeDate(dateText),
       });
     });
@@ -65,7 +68,7 @@ export class ComputrabajoAdapter extends BaseAdapter {
   }
 
   async enrichItem(item: ListingItem, _cfg: AdapterConfig): Promise<Partial<RawVacancy>> {
-    const data = await this.http.get(item.url.split('#')[0]).then(r => r.data).catch(() => null);
+    const data = await this.http.get<string>(item.url.split('#')[0]).then(r => r.data).catch(() => null);
     if (!data) return {};
 
     const $ = cheerio.load(data);
@@ -79,21 +82,24 @@ export class ComputrabajoAdapter extends BaseAdapter {
     let description = '';
     for (const sel of descSelectors) {
       const el = $(sel);
-      if (el.length) { description = el.text().trim(); if (description.length > 50) break; }
+      if (el.length) {
+        description = el.text().trim();
+        if (description.length > 50) break;
+      }
     }
     if (!description) {
-      description = bodyText.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/\s+/g, ' ').trim().slice(0, 2000);
+      description = bodyText.replace(/\s+/g, ' ').trim().slice(0, 2000);
     }
 
-    const salary = bodyText.match(/\$\s*[\d.,]+/)?.[0];
-    const contract = bodyText.match(/(Contrato|Tiempo\s+(Completo|Parcial)|Indefinido|Temporal)/i)?.[0];
-    const experience = bodyText.match(/(\d+)\s*años?\s*(?:de\s+)?(?:experiencia|exp)/i)?.[0];
+    const salary = bodyText.match(/\$\s*[\d.,]+(?:\s*\([^)]+\))?/)?.[0]?.trim();
+    const contract = bodyText.match(/(Contrato\s+(?:a\s+t[ée]rmino\s+\w+|de\s+obra\s+o\s+labor|de\s+prestaci[óo]n\s+de\s+servicios|de\s+aprendizaje|de\s+\w+|por\s+\w+)|Tiempo\s+(?:Completo|Parcial)|T[ée]rmino\s+(?:Indefinido|Fijo)|Obra\s+o\s+labor|Prestaci[óo]n\s+de\s+servicios)/i)?.[0]?.trim();
+    const experience = bodyText.match(/(\d+)\s*(?:años?|meses?)\s*(?:de\s+)?(?:experiencia|exp)/i)?.[0]?.trim();
 
     return {
       description,
-      salary: salary || undefined,
-      contractType: contract || undefined,
-      experienceRequired: experience || undefined,
+      ...(salary ? { salary } : {}),
+      ...(contract ? { contractType: contract } : {}),
+      ...(experience ? { experienceRequired: experience } : {}),
     };
   }
 }
