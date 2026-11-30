@@ -1,7 +1,7 @@
 import { prisma } from '../../db/prisma.ts';
 import { bold, dim, green, red, table, divider } from '../renderer.ts';
 
-export async function stats() {
+export async function stats(asJson = false) {
   const [totalVacancies, totalFeedbacks, feedbacksByStatus, bySource, avgScore, profile] =
     await Promise.all([
       prisma.vacancy.count(),
@@ -11,6 +11,18 @@ export async function stats() {
       prisma.vacancy.aggregate({ _avg: { score: true } }),
       prisma.profile.findFirst(),
     ]);
+
+  if (asJson) {
+    console.log(JSON.stringify({
+      profile: profile ? { name: profile.name, seniority: profile.seniority, experience: profile.experience } : null,
+      totalVacancies,
+      averageScore: avgScore._avg.score !== null ? Number(avgScore._avg.score.toFixed(1)) : null,
+      totalFeedbacks,
+      bySource: Object.fromEntries(bySource.map(s => [s.source, s._count])),
+      feedbacksByStatus: Object.fromEntries(feedbacksByStatus.map(f => [f.status, f._count])),
+    }, null, 2));
+    return;
+  }
 
   console.log(`\n${bold('JOBMIRROR — STATS')}`);
   console.log(divider());

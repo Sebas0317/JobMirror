@@ -1,24 +1,31 @@
 import { bold, dim, green, yellow, table, divider } from '../renderer.ts';
 import { runPipeline } from '../../core/scheduler.ts';
 
-export async function scan() {
-  console.log(`\n${bold('JOBMIRROR — SCAN')}`);
-  console.log(divider());
-  console.log(dim('Escaneando fuentes habilitadas...\n'));
-
+export async function scan(asJson = false) {
   const start = Date.now();
-  const { total, bySource, errors } = await runPipeline();
-  const elapsed = ((Date.now() - start) / 1000).toFixed(1);
+  if (!asJson) {
+    console.log(`\n${bold('JOBMIRROR — SCAN')}`);
+    console.log(divider());
+    console.log(dim('Escaneando fuentes habilitadas...\n'));
+  }
 
-  console.log(green(`\n✓ Pipeline completado en ${elapsed}s`));
-  console.log(`  Total vacantes: ${bold(total.toString())}`);
-  if (errors > 0) {
-    console.log(`  ${yellow(`Advertencias/errores: ${errors}`)}`);
+  const result = await runPipeline();
+  const elapsedSec = Number(((Date.now() - start) / 1000).toFixed(1));
+
+  if (asJson) {
+    console.log(JSON.stringify({ ...result, elapsedSec }, null, 2));
+    return;
+  }
+
+  console.log(green(`\n✓ Pipeline completado en ${elapsedSec}s`));
+  console.log(`  Total almacenadas: ${bold(result.total.toString())} (${result.newCount} nuevas)`);
+  if (result.errors > 0) {
+    console.log(`  ${yellow(`Advertencias/errores: ${result.errors}`)}`);
   }
   console.log();
 
-  if (Object.keys(bySource).length > 0) {
-    const rows = Object.entries(bySource).map(([src, count]) => [
+  if (Object.keys(result.bySource).length > 0) {
+    const rows = Object.entries(result.bySource).map(([src, count]) => [
       src,
       count.toString(),
       dim('vacantes'),

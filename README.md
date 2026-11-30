@@ -137,6 +137,26 @@ Abre `http://localhost:5173`. Al iniciar, el servidor dispara un escaneo inicial
 
 ---
 
+## Usar como Agent Skill (Claude Code, Cursor, Codex, Antigravity)
+
+JobMirror incluye una **Agent Skill estándar** en [`skills/jobmirror/SKILL.md`](skills/jobmirror/SKILL.md) con soporte de salida estructurada `--json` en la CLI. Así puedes operar todo el flujo conversando con tu agente de IA favorito:
+
+- *"Sincroniza mi CV en `cv/mi-cv.pdf` y escanea vacantes en Colombia hoy"*
+- *"Muéstrame el top 5 de vacantes `APLICAR` de las últimas 24h y dime qué skills me faltan"*
+- *"Analiza la vacante #42 contra mi perfil y márcala como `APPLIED`"*
+
+### Instalación rápida de la Skill
+
+```bash
+# Opción 1: Copiar/enlazar la carpeta skills/jobmirror a tu agente
+# Claude Code / Cursor / Codex / Antigravity leen directamente skills/jobmirror/SKILL.md
+cp -r skills/jobmirror ~/.claude/skills/jobmirror
+```
+
+O usarla directamente al abrir este repositorio en **Antigravity**, **Claude Code**, **Cursor** o **Codex** (detectan automáticamente `skills/jobmirror/SKILL.md`).
+
+---
+
 ## Scripts y CLI
 
 ### Scripts npm (raíz)
@@ -197,6 +217,10 @@ JobMirror/
 │   └── design/                # Notas históricas de diseño inicial
 ├── resources/
 │   └── skillSynonyms.json     # Diccionario multi-rol de 43+ skills y sinónimos
+├── skills/
+│   └── jobmirror/
+│       ├── SKILL.md           # Agent Skill estándar (Claude Code, Cursor, Codex, Antigravity)
+│       └── references/        # Referencia CLI, config y API REST/SSE
 ├── src/
 │   ├── adapters/              # BaseAdapter + 7 scrapers/APIs de Colombia
 │   ├── cli/                   # Interfaz de terminal y renderizado ANSI

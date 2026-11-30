@@ -1,4 +1,5 @@
 import { prisma } from '../../db/prisma.ts';
+import { loadActiveProfile } from '../../core/scheduler.ts';
 import { getRecommendation, classifyMatch, getCareerPath } from '../../core/recommendationEngine.ts';
 import { bold, dim, green, red, yellow, cyan, divider, scoreColor, recommendationBadge, matchTypeBadge } from '../renderer.ts';
 
@@ -21,10 +22,11 @@ function formatAge(date: Date): string {
   return `${min}min`;
 }
 
-export async function analyze(id: string) {
+export async function analyze(id: string, asJson = false) {
   const numericId = Number(id);
   if (!Number.isInteger(numericId) || numericId <= 0) {
-    console.log(red(`ID inválido: ${id}`));
+    if (asJson) console.log(JSON.stringify({ error: `ID inválido: ${id}` }));
+    else console.log(red(`ID inválido: ${id}`));
     return;
   }
 
@@ -34,22 +36,46 @@ export async function analyze(id: string) {
   });
 
   if (!vacancy) {
-    console.log(red(`Vacante ${id} no encontrada`));
+    if (asJson) console.log(JSON.stringify({ error: `Vacante ${id} no encontrada` }));
+    else console.log(red(`Vacante ${id} no encontrada`));
     return;
   }
 
-  const profile = await prisma.profile.findFirst();
-  const profileSkills = safeJsonParse<{ name: string; rating: number }[]>(profile?.skills, []);
-  const profileSeniority = profile?.seniority ?? 'junior';
-  const avoidKeywords = safeJsonParse<string[]>(profile?.avoidKeywords, []);
-  const targetRoles = safeJsonParse<string[]>(profile?.targetRoles, []);
-  const searchMode = profile?.searchMode ?? 'busqueda_activa';
-
-  const rec = getRecommendation(vacancy, profileSkills, profileSeniority, avoidKeywords, targetRoles, searchMode);
-  const mtype = classifyMatch(vacancy, targetRoles);
-  const careerPath = getCareerPath(targetRoles, mtype);
+  const profile = await loadActiveProfile();
+  const rec = getRecommendation(
+    vacancy,
+    profile.skills,
+    profile.seniority,
+    profile.avoidKeywords,
+    profile.targetRoles,
+    profile.searchMode,
+  );
+  const mtype = classifyMatch(vacancy, profile.targetRoles);
+  const careerPath = getCareerPath(profile.targetRoles, mtype);
   const skillsExtracted = safeJsonParse<string[]>(vacancy.skillsExtracted, []);
-  const feedback = vacancy.feedbacks?.[0];
+  const profileSkillNames = new Set(profile.skills.map(s => s.name.toLowerCase()));
+  const matchedSkills = skillsExtracted.filter(s => profileSkillNames.has(s.toLowerCase()));
+  const missingSkills = skillsExtracted.filter(s => !profileSkillNames.has(s.toLowerCase()));
+  const feedback = vacancy.feedbacks?.[0] ?? null;
+
+  if (asJson) {
+    console.log(JSON.stringify({
+      vacancy: {
+        ...vacancy,
+        skillsExtracted,
+      },
+      analysis: {
+        matchType: mtype,
+        recommendation: rec,
+        careerPath,
+        matchedSkills,
+        missingSkills,
+        searchMode: profile.searchMode,
+      },
+      feedback,
+    }, null, 2));
+    return;
+  }
 
   console.log(`\n${bold('JOBMIRROR — ANÁLISIS')} ${dim('#' + id)}`);
   console.log(divider());
@@ -82,25 +108,21 @@ export async function analyze(id: string) {
   if (vacancy.strategic !== null && vacancy.strategic !== undefined) {
     console.log(`  ${dim('Valor Estrat.:')}    ${vacancy.strategic}/100`);
   }
-  console.log(`  ${dim('Modo:')}             ${searchMode === 'busqueda_activa' ? cyan('Búsqueda Activa') : yellow('Carrera Ideal')}`);
+  console.log(`  ${dim('Modo:')}             ${profile.searchMode === 'busqueda_activa' ? cyan('Búsqueda Activa') : yellow('Carrera Ideal')}`);
   console.log();
 
   if (skillsExtracted.length > 0) {
-    const profileSkillNames = new Set(profileSkills.map(s => s.name.toLowerCase()));
-    const matched = skillsExtracted.filter(s => profileSkillNames.has(s.toLowerCase()));
-    const missing = skillsExtracted.filter(s => !profileSkillNames.has(s.toLowerCase()));
-
     console.log(`  ${bold('FORTALEZAS')} ${green('✓')}`);
-    for (const s of matched) {
-      const entry = profileSkills.find(ps => ps.name.toLowerCase() === s.toLowerCase());
+    for (const s of matchedSkills) {
+      const entry = profile.skills.find(ps => ps.name.toLowerCase() === s.toLowerCase());
       const rating = entry ? entry.rating : '?';
       console.log(`    ${green('✓')} ${s} ${dim('(rating: ' + rating + '/10)')}`);
     }
     console.log();
 
-    if (missing.length > 0) {
+    if (missingSkills.length > 0) {
       console.log(`  ${bold('BRECHAS')} ${yellow('⚠')}`);
-      for (const s of missing) {
+      for (const s of missingSkills) {
         console.log(`    ${yellow('⚠')} ${s}`);
       }
       console.log();
