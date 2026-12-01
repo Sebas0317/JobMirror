@@ -110,13 +110,17 @@ export function parseSpanishDate(text: string): string | undefined {
     const month = SPANISH_MONTHS[monthKey];
     if (month !== undefined) {
       const date = new Date(year, month, day, 12, 0, 0);
-      if (!Number.isNaN(date.getTime())) return date.toISOString();
+      if (!Number.isNaN(date.getTime())) {
+        const now = new Date();
+        return (date > now ? now : date).toISOString();
+      }
     }
   }
   const fallback = new Date(cleaned);
   if (!Number.isNaN(fallback.getTime())) {
     fallback.setHours(12, 0, 0, 0);
-    return fallback.toISOString();
+    const now = new Date();
+    return (fallback > now ? now : fallback).toISOString();
   }
   return undefined;
 }

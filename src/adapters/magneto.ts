@@ -100,7 +100,9 @@ export class MagnetoAdapter extends BaseAdapter {
     let contractType: string | undefined;
 
     if (jsonld) {
-      description = jsonld.description || '';
+      description = jsonld.description
+        ? cheerio.load(jsonld.description).text().replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim()
+        : '';
       if (jsonld.datePosted) {
         datePosted = parseISODatePrefix(jsonld.datePosted);
       }

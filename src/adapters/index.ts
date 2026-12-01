@@ -6,6 +6,8 @@ import { GetOnBoardAdapter } from './getonbrd.ts';
 import { MichaelPageAdapter } from './michaelpage.ts';
 import { TalentAdapter } from './talent.ts';
 import { GoogleJobsAdapter } from './googleJobs.ts';
+import { AjgAdapter } from './ajg.ts';
+import { LinkedInAdapter } from './linkedin.ts';
 import type { AdapterInfo } from './types.ts';
 
 const adapters: BaseAdapter[] = [
@@ -16,6 +18,8 @@ const adapters: BaseAdapter[] = [
   new MichaelPageAdapter(),
   new TalentAdapter(),
   new GoogleJobsAdapter(),
+  new AjgAdapter(),
+  new LinkedInAdapter(),
 ];
 
 const adapterMap = new Map<string, BaseAdapter>();

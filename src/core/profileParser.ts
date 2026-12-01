@@ -20,6 +20,8 @@ const MONTH_INDEX: Record<string, number> = {
 const SKILL_DISPLAY_NAMES: Record<string, string> = {
   sql: 'SQL',
   mysql: 'MySQL',
+  duckdb: 'DuckDB',
+  django: 'Django',
   postgresql: 'PostgreSQL',
   mongodb: 'MongoDB',
   redis: 'Redis',
@@ -62,6 +64,9 @@ const SKILL_DISPLAY_NAMES: Record<string, string> = {
   'qa / testing': 'QA / Testing',
   'scrum / agile': 'Scrum / Agile',
 };
+
+const LOWERCASE_CONNECTORS = new Set(['de', 'del', 'y', 'en', 'e', 'of', 'and']);
+const UPPERCASE_ACRONYMS = new Set(['bi', 'qa', 'ti', 'it', 'ai', 'ml', 'etl', 'sql']);
 
 interface PdfPage {
   text: string;
@@ -139,29 +144,98 @@ function formatSkillName(canonical: string): string {
     ?? canonical.charAt(0).toUpperCase() + canonical.slice(1);
 }
 
-function extractSkillsFromSection(text: string): SkillEntry[] {
-  const lower = text.toLowerCase();
-  const sectionIdx = lower.search(/\b(habilidades|skills|tecnolog[ií]as|competencias)\b/);
-  const skillsSectionText = sectionIdx >= 0 ? text.slice(sectionIdx) : '';
+function extractSectionText(text: string, startHeaders: RegExp, stopHeaders: RegExp): string {
+  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+  let capturing = false;
+  const collected: string[] = [];
 
-  const inSkillsSection = new Set(
-    skillsSectionText ? extractSkills(skillsSectionText).map(s => s.toLowerCase()) : []
-  );
+  for (const line of lines) {
+    if (!capturing) {
+      if (startHeaders.test(line)) {
+        capturing = true;
+      }
+      continue;
+    }
+    if (stopHeaders.test(line) && line.length < 60) {
+      break;
+    }
+    collected.push(line);
+  }
+  return collected.join('\n');
+}
+
+function escapeRegex(s: string): string {
+  return s.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
+}
+
+function countOccurrences(text: string, term: string): number {
+  const regex = new RegExp(`(?<![\\p{L}])${escapeRegex(term)}(?![\\p{L}])`, 'giu');
+  return Array.from(text.matchAll(regex)).length;
+}
+
+function isQualifiedNear(text: string, term: string, qualifierPattern: RegExp): boolean {
+  const regex = new RegExp(`.{0,40}(?<![\\p{L}])${escapeRegex(term)}(?![\\p{L}]).{0,45}`, 'giu');
+  for (const m of text.matchAll(regex)) {
+    if (qualifierPattern.test(m[0])) return true;
+  }
+  return false;
+}
+
+function extractSkillsFromSection(text: string): SkillEntry[] {
   const allFound = extractSkills(text);
+  if (allFound.length === 0) return [];
+
+  const skillsSection = extractSectionText(
+    text,
+    /^(habilidades|skills|tecnolog[ií]as|competencias)/i,
+    /^(experiencia|experience|proyectos|projects|educaci[óo]n|education|certificaciones|certifications)/i,
+  );
+  const experienceSection = extractSectionText(
+    text,
+    /^(experiencia|experience)/i,
+    /^(proyectos|projects|educaci[óo]n|education|certificaciones|certifications|habilidades|skills)/i,
+  );
+  const certsSection = extractSectionText(
+    text,
+    /^(certificaciones|certifications)/i,
+    /^(experiencia|experience|proyectos|projects|educaci[óo]n|education|habilidades|skills|idiomas|languages)/i,
+  );
+
+  const inSkills = new Set(extractSkills(skillsSection).map(s => s.toLowerCase()));
+  const inExperience = new Set(extractSkills(experienceSection).map(s => s.toLowerCase()));
+  const inCerts = new Set(extractSkills(certsSection).map(s => s.toLowerCase()));
 
   const seen = new Set<string>();
   const entries: SkillEntry[] = [];
+
   for (const canonical of allFound) {
     const key = canonical.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    entries.push({
-      name: formatSkillName(canonical),
-      rating: inSkillsSection.has(key) ? 7 : 5,
-    });
+
+    const displayName = formatSkillName(canonical);
+    let rating = 5;
+
+    if (inSkills.has(key)) rating += 1;
+    if (inExperience.has(key)) {
+      rating += 1;
+      const expHits = countOccurrences(experienceSection, canonical);
+      if (expHits >= 2) rating += 1;
+    }
+    if (inCerts.has(key)) rating += 1;
+
+    // Respect explicit proficiency hints in the CV ("Avanzado" vs "básico")
+    const markedAdvanced = isQualifiedNear(text, canonical, /\b(avanzad[oa]|advanced|expert[oa]?)\b/i);
+    const markedBasic = isQualifiedNear(text, canonical, /\b(b[áa]sic[oa]|basic|inicial|fundamentos)\b/i);
+
+    if (markedAdvanced) rating += 1;
+    if (markedBasic) rating = Math.min(rating - 1, 5);
+
+    const clamped = Math.max(4, Math.min(9, rating));
+    entries.push({ name: displayName, rating: clamped });
   }
 
-  return entries;
+  return entries.sort((a, b) => b.rating - a.rating || a.name.localeCompare(b.name));
 }
 
 function extractEducation(text: string): string | undefined {
@@ -171,22 +245,13 @@ function extractEducation(text: string): string | undefined {
 
   for (const line of lines) {
     const lower = line.toLowerCase();
-    if (lower.includes('educación') || lower.includes('education') || lower.includes('educacion')) {
+    if (/^(educación|education|educacion|formaci[óo]n)/i.test(lower)) {
       capture = true;
       continue;
     }
     if (capture) {
       if (
-        lower.includes('certificaciones') ||
-        lower.includes('certifications') ||
-        lower.includes('habilidades') ||
-        lower.includes('skills') ||
-        lower.includes('proyectos') ||
-        lower.includes('projects') ||
-        lower.includes('experiencia') ||
-        lower.includes('experience') ||
-        lower.includes('idiomas') ||
-        lower.includes('languages')
+        /^(certificaciones|certifications|habilidades|skills|proyectos|projects|experiencia|experience|idiomas|languages)/i.test(lower)
       ) {
         break;
       }
@@ -203,15 +268,27 @@ function titleCaseRole(raw: string): string {
   return raw
     .trim()
     .split(/\s+/)
-    .map(w => (w.toLowerCase() === 'bi' || w.toLowerCase() === 'qa' || w.toLowerCase() === 'ti'
-      ? w.toUpperCase()
-      : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()))
+    .map((w, idx) => {
+      const lower = w.toLowerCase();
+      if (UPPERCASE_ACRONYMS.has(lower)) return lower.toUpperCase();
+      if (idx > 0 && LOWERCASE_CONNECTORS.has(lower)) return lower;
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    })
     .join(' ');
 }
 
 function extractTargetRoles(text: string): string[] {
   const roles = new Set<string>();
   const existingLower = new Set<string>();
+
+  const addRole = (raw: string) => {
+    const formatted = titleCaseRole(raw);
+    const key = formatted.toLowerCase();
+    if (!existingLower.has(key)) {
+      existingLower.add(key);
+      roles.add(formatted);
+    }
+  };
 
   const rolePatterns = [
     /\b(?:junior\s+)?(?:data|business|bi|reporting|analytics|qa|product|systems)\s+(?:analyst|engineer|scientist|developer|specialist|manager|consultant)\b/gi,
@@ -221,12 +298,19 @@ function extractTargetRoles(text: string): string[] {
 
   for (const pattern of rolePatterns) {
     for (const match of text.matchAll(pattern)) {
-      const formatted = titleCaseRole(match[0]);
-      const key = formatted.toLowerCase();
-      if (!existingLower.has(key)) {
-        existingLower.add(key);
-        roles.add(formatted);
-      }
+      addRole(match[0]);
+    }
+  }
+
+  // Enrich with adjacent target roles when strongly supported by CV keywords
+  const lower = text.toLowerCase();
+  if ((lower.includes('power bi') || lower.includes('business intelligence')) && (lower.includes('analista de datos') || lower.includes('data analyst'))) {
+    addRole('BI Analyst');
+    addRole('Analista BI');
+  }
+  if (lower.includes('reportes') || lower.includes('reporting')) {
+    if (lower.includes('analista de datos') || lower.includes('data analyst')) {
+      addRole('Reporting Analyst');
     }
   }
 
@@ -234,10 +318,9 @@ function extractTargetRoles(text: string): string[] {
 }
 
 function extractLocations(text: string): string[] {
-  const lower = text.toLowerCase();
-  const knownLocations = ['bogotá', 'bogota', 'medellín', 'medellin', 'cali', 'barranquilla', 'cartagena', 'remoto', 'remote', 'hibrido', 'hybrid'];
-  const found = knownLocations.filter(l => lower.includes(l));
-  return found.map(l => l.charAt(0).toUpperCase() + l.slice(1));
+  const knownLocations = ['bogotá', 'bogota', 'medellín', 'medellin', 'cali', 'barranquilla', 'cartagena', 'ibagué', 'ibague', 'remoto', 'remote', 'hibrido', 'hybrid'];
+  const found = knownLocations.filter(l => new RegExp(`(?<![\\p{L}])${l}(?![\\p{L}])`, 'iu').test(text));
+  return Array.from(new Set(found.map(l => l.charAt(0).toUpperCase() + l.slice(1))));
 }
 
 function extractAvoidKeywords(seniority: 'junior' | 'mid' | 'senior'): string[] {

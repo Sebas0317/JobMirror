@@ -1,6 +1,7 @@
 import type { Vacancy } from '../models/Vacancy.ts';
 import type { Profile } from '../models/Profile.ts';
 import { analyseRisk } from './riskAnalyzer.ts';
+import { classifyMatch } from './recommendationEngine.ts';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 
@@ -36,6 +37,15 @@ const DEFAULT_SCORING_CONFIG: ScoringConfig = {
     seniorityMismatchPenalty: 15,
   },
 };
+
+// Broad/generic concepts that alone do not prove a technical role match
+const GENERIC_SKILLS = new Set([
+  'kpis',
+  'reporting',
+  'data analysis',
+  'data visualization',
+  'scrum / agile',
+]);
 
 function loadScoringConfig(): ScoringConfig {
   const configPath = resolve(process.cwd(), 'config', 'scoring.json');
@@ -77,18 +87,38 @@ export function scoreVacancy(v: Vacancy, p: Profile) {
 
   const matched = vacancySkills.filter(s => profileSkillNames.has(s.toLowerCase()));
   const missing = vacancySkills.filter(s => !profileSkillNames.has(s.toLowerCase()));
+  const hardMatchedCount = matched.filter(s => !GENERIC_SKILLS.has(s.toLowerCase())).length;
 
-  const compatibility = vacancySkills.length > 0
+  // Confidence factor prevents 1-word generic hits (e.g., "indicadores" on a sales job)
+  // from inflating compatibility to 100%.
+  let confidence = 1;
+  if (vacancySkills.length === 1 && hardMatchedCount === 0) {
+    confidence = 0.25;
+  } else if (vacancySkills.length === 1) {
+    confidence = 0.55;
+  } else if (vacancySkills.length === 2 && hardMatchedCount === 0) {
+    confidence = 0.45;
+  } else if (vacancySkills.length === 2) {
+    confidence = 0.8;
+  }
+
+  const rawCompatibility = vacancySkills.length > 0
     ? (matched.length / vacancySkills.length) * 100
     : 0;
+  const compatibility = rawCompatibility * confidence;
 
-  // Transferability rewards partial overlap (you already have a base to bridge remaining skills).
-  // Matching 0 skills yields 0 transferability instead of artificially inflating unrelated jobs.
   const transfer = vacancySkills.length > 0 && matched.length > 0
-    ? Math.min(100, (matched.length / vacancySkills.length) * 60 + 20)
+    ? Math.min(100, (matched.length / vacancySkills.length) * 60 + 20) * confidence
     : 0;
 
-  const growth = getGrowthScore(p.seniority ?? 'junior');
+  // Only award full growth score when the vacancy has genuine role or multi-skill relevance
+  const targetRoles = Array.isArray(p.targetRoles) ? p.targetRoles : [];
+  const matchType = classifyMatch({ ...v, compatibility }, targetRoles);
+  const baseGrowth = getGrowthScore(p.seniority ?? 'junior');
+  let growth = baseGrowth;
+  if (matchType === 'baja_relacion') {
+    growth = hardMatchedCount >= 2 ? Math.round(baseGrowth * 0.4) : 10;
+  }
 
   const { missingMandatory, seniorityMismatch } = analyseRisk(v, p);
   const mode = p.searchMode === 'busqueda_activa' ? 'activeSearch' : 'idealCareer';
@@ -107,7 +137,9 @@ export function scoreVacancy(v: Vacancy, p: Profile) {
     ? cfg.strategicBonus
     : 0;
 
-  const finalScore = Math.max(0, Math.min(100, rawScore + strategic - riskPenalty));
+  // Cap unrelated roles that don't have strong multi-skill technical overlap
+  const relevanceCap = matchType === 'baja_relacion' && hardMatchedCount < 2 ? 35 : 100;
+  const finalScore = Math.max(0, Math.min(relevanceCap, rawScore + strategic - riskPenalty));
 
   return {
     score: Number(finalScore.toFixed(2)),

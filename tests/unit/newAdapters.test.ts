@@ -3,6 +3,8 @@ import { GetOnBoardAdapter } from '../../src/adapters/getonbrd.ts';
 import { MichaelPageAdapter } from '../../src/adapters/michaelpage.ts';
 import { TalentAdapter } from '../../src/adapters/talent.ts';
 import { GoogleJobsAdapter } from '../../src/adapters/googleJobs.ts';
+import { AjgAdapter } from '../../src/adapters/ajg.ts';
+import { LinkedInAdapter } from '../../src/adapters/linkedin.ts';
 
 beforeEach(() => {
   process.env.SERPAPI_API_KEY = '';
@@ -170,5 +172,80 @@ describe('new Colombian job board adapters', () => {
     expect(results[0].url).toBe('https://www.linkedin.com/jobs/view/12345');
     expect(results[0].datePosted).toBeDefined();
     expect(results[0].source).toBe('google_jobs');
+  });
+
+  test('AjgAdapter parses Arthur J. Gallagher JSON API for Colombia', async () => {
+    nock('https://jobs.ajg.com')
+      .get('/api/jobs')
+      .query(q => q.country === 'Colombia' && q.sortBy === 'posted_date')
+      .reply(200, {
+        totalCount: 1,
+        jobs: [
+          {
+            data: {
+              slug: '69700',
+              title: 'Data & Survey Analyst',
+              hiring_organization: 'Gallagher',
+              full_location: 'Bogota, Colombia',
+              posted_date: '2026-11-30T14:19:00+0000',
+              apply_url: 'https://latamespjobs-ajg.icims.com/jobs/69700/login',
+              description: '<p>Analyze operational datasets with SQL and Power BI.</p>',
+              qualifications: '<p>2 years of experience in Excel and Python.</p>',
+            },
+          },
+        ],
+      });
+
+    const adapter = new AjgAdapter();
+    const results = await adapter.run({ enabled: true, country: 'Colombia', pages: 1 });
+    expect(results).toHaveLength(1);
+    expect(results[0].title).toBe('Data & Survey Analyst');
+    expect(results[0].company).toBe('Gallagher');
+    expect(results[0].location).toBe('Bogota, Colombia');
+    expect(results[0].url).toBe('https://latamespjobs-ajg.icims.com/jobs/69700/job');
+    expect(results[0].description).toContain('SQL and Power BI');
+    expect(results[0].requirements).toContain('Excel and Python');
+    expect(results[0].experienceRequired).toBe('2 years of experience');
+    expect(results[0].source).toBe('ajg');
+  });
+
+  test('LinkedInAdapter parses public guest job search and detail pages', async () => {
+    nock('https://www.linkedin.com')
+      .get('/jobs-guest/jobs/api/seeMoreJobPostings/search')
+      .query(true)
+      .reply(
+        200,
+        `<ul><li>
+          <div data-entity-urn="urn:li:jobPosting:4487183212">
+            <a class="base-card__full-link" href="https://co.linkedin.com/jobs/view/data-analyst-at-rappi-4487183212?position=1">Ver</a>
+            <h3 class="base-search-card__title">Data Analyst Junior</h3>
+            <h4 class="base-search-card__subtitle">Rappi</h4>
+            <span class="job-search-card__location">Bogotá, Colombia</span>
+            <time datetime="2026-12-01">Hace 20 minutos</time>
+          </div>
+        </li></ul>`
+      );
+    nock('https://www.linkedin.com')
+      .get('/jobs-guest/jobs/api/jobPosting/4487183212')
+      .reply(
+        200,
+        `<div>
+          <div class="show-more-less-html__markup">Buscamos Data Analyst con 1 año de experiencia en SQL, Python y Power BI.</div>
+          <li class="description__job-criteria-item"><h3>Tipo de empleo</h3><span>Jornada completa</span></li>
+          <li class="description__job-criteria-item"><h3>Nivel de antigüedad</h3><span>Algo de responsabilidad</span></li>
+        </div>`
+      );
+
+    const adapter = new LinkedInAdapter();
+    const results = await adapter.run({ enabled: true, city: 'Bogota', keywords: ['Data Analyst'], pages: 1 });
+    expect(results).toHaveLength(1);
+    expect(results[0].title).toBe('Data Analyst Junior');
+    expect(results[0].company).toBe('Rappi');
+    expect(results[0].location).toBe('Bogotá, Colombia');
+    expect(results[0].url).toBe('https://co.linkedin.com/jobs/view/data-analyst-at-rappi-4487183212');
+    expect(results[0].contractType).toBe('Jornada completa');
+    expect(results[0].description).toContain('SQL, Python y Power BI');
+    expect(results[0].datePosted).toBeDefined();
+    expect(results[0].source).toBe('linkedin');
   });
 });

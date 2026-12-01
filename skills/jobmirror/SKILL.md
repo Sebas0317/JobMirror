@@ -51,7 +51,7 @@ node src/cli/index.ts profile show
 
 ### 2. Scan Live Colombian Job Boards
 
-Run all enabled sources in parallel (Computrabajo, Elempleo, Magneto365, Get on Board, Michael Page Colombia, Talent.com Colombia, and Google Jobs via SerpApi if configured):
+Run all enabled sources in parallel (Computrabajo, Elempleo, Magneto365, Get on Board, Michael Page Colombia, Talent.com Colombia, Arthur J. Gallagher, LinkedIn public guest, and Google Jobs via SerpApi):
 
 ```bash
 node src/cli/index.ts scan --json

@@ -20,19 +20,26 @@
   "getonbrd": {
     "enabled": true,
     "city": "Colombia",
-    "keywords": ["colombia"],
+    "keywords": ["data"],
     "pages": 2
   },
   "michaelpage": {
     "enabled": true,
     "city": "Colombia",
-    "keywords": [],
+    "keywords": ["datos"],
     "pages": 1
   },
   "talent": {
     "enabled": true,
     "city": "Bogotá",
-    "keywords": ["analista"],
+    "keywords": ["analista de datos"],
+    "pages": 2
+  },
+  "ajg": {
+    "enabled": true,
+    "country": "Colombia",
+    "city": "Bogota",
+    "keywords": [],
     "pages": 2
   },
   "google_jobs": {
@@ -51,10 +58,11 @@
     "note": "Bloqueado por Cloudflare anti-bot. Usar google_jobs (SerpApi) o Playwright."
   },
   "linkedin": {
-    "enabled": false,
+    "enabled": true,
     "city": "Bogota",
-    "keywords": ["Data Analyst", "BI Analyst"],
+    "keywords": ["Data Analyst", "Analista de Datos"],
     "pages": 1,
-    "note": "Requiere login/anti-bot. Usar google_jobs (SerpApi) para cubrir LinkedIn."
+    "minIntervalMinutes": 25,
+    "note": "Búsqueda pública de invitados (sin login ni cookies). Cooldown de 25 min para evitar 429."
   }
 }

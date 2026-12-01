@@ -4,7 +4,9 @@ import type { RawVacancy } from '../adapters/types.ts';
 function parseValidDate(value: unknown): Date | undefined {
   if (!value) return undefined;
   const date = value instanceof Date ? value : new Date(String(value));
-  return Number.isNaN(date.getTime()) ? undefined : date;
+  if (Number.isNaN(date.getTime())) return undefined;
+  const now = new Date();
+  return date > now ? now : date;
 }
 
 /**

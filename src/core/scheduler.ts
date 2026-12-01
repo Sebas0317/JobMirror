@@ -136,10 +136,14 @@ export async function rescoreAllVacancies(): Promise<number> {
   let updated = 0;
 
   for (const v of vacancies) {
-    const { score, breakdown } = scoreVacancy(v, profile);
+    const skillText = `${v.title} ${v.description ?? ''} ${v.requirements ?? ''}`;
+    const skillsExtracted = JSON.stringify(extractSkills(skillText));
+    const refreshed = { ...v, skillsExtracted };
+    const { score, breakdown } = scoreVacancy(refreshed, profile);
     await prisma.vacancy.update({
       where: { id: v.id },
       data: {
+        skillsExtracted,
         score,
         compatibility: breakdown.compatibility,
         growth: breakdown.growth,

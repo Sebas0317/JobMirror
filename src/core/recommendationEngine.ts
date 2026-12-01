@@ -67,9 +67,10 @@ export function classifyMatch(vacancy: Vacancy, targetRoles: string[]): MatchTyp
   const transferibleHit = matchRules.transferibleKeywords.some(kw => title.includes(kw));
   if (transferibleHit) return 'transferible';
 
-  // 3. Skill overlap fallback for non-data roles when title didn't match static keywords
+  // 3. Skill overlap fallback for non-data roles only when there are >= 2 real skills extracted
+  const extractedSkills = parseExtractedSkills(vacancy.skillsExtracted);
   const compatibility = vacancy.compatibility ?? 0;
-  if (compatibility >= 50) return 'transferible';
+  if (extractedSkills.length >= 2 && compatibility >= 50) return 'transferible';
 
   return 'baja_relacion';
 }

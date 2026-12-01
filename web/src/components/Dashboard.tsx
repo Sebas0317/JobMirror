@@ -75,6 +75,7 @@ export default function Dashboard() {
   );
   const [scanStatus, setScanStatus] = useState<string>('');
   const [fetchError, setFetchError] = useState<string>('');
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const pageSize = 15;
   const mountedRef = useRef(true);
@@ -216,13 +217,17 @@ export default function Dashboard() {
       if (mountedRef.current) setLiveConnected(false);
     };
 
-    // Light safety fallback refresh every 60s
+    // Light safety fallback refresh every 60s + live relative clock every 30s
     const fallbackInterval = setInterval(fetchData, 60000);
+    const clockInterval = setInterval(() => {
+      if (mountedRef.current) setNowMs(Date.now());
+    }, 30000);
 
     return () => {
       mountedRef.current = false;
       eventSource.close();
       clearInterval(fallbackInterval);
+      clearInterval(clockInterval);
       if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
     };
   }, [fetchData]);
@@ -232,9 +237,7 @@ export default function Dashboard() {
     ? vacancies
     : vacancies.filter(v => v.source === sourceFilter);
 
-  const typeFiltered = viewMode === 'matches'
-    ? sourceFiltered.filter(v => typeFilter.has(v.matchType ?? 'baja_relacion'))
-    : sourceFiltered;
+  const typeFiltered = sourceFiltered.filter(v => typeFilter.has(v.matchType ?? 'baja_relacion'));
 
   const filtered = [...typeFiltered].sort((a, b) => {
     const primary = compareVacancies(a, b, sortKey, sortAsc);
@@ -272,7 +275,6 @@ export default function Dashboard() {
     if (next.has(t)) next.delete(t);
     else next.add(t);
     setTypeFilter(next);
-    setViewMode('matches');
     setCurrentPage(1);
   }
 
@@ -404,7 +406,7 @@ export default function Dashboard() {
                     </td>
                     <td className="text-secondary">{v.company || '—'}</td>
                     <td><span className="badge" style={{ background: '#f1f5f9', color: 'var(--text-secondary)' }}>{v.source}</span></td>
-                    <td className="text-sm text-secondary" style={{ whiteSpace: 'nowrap' }}>{timeAgo(v.publishedAt ?? v.createdAt)}</td>
+                    <td className="text-sm text-secondary" style={{ whiteSpace: 'nowrap' }}>{timeAgo(v.publishedAt ?? v.createdAt, nowMs)}</td>
                   </tr>
                 );
               })}

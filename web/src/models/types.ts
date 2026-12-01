@@ -60,12 +60,12 @@ export function safeParseStringArray(raw: string[] | string | null | undefined):
   }
 }
 
-export function timeAgo(dateStr: string | Date | null | undefined): string {
+export function timeAgo(dateStr: string | Date | null | undefined, nowMs = Date.now()): string {
   if (!dateStr) return '—';
   const parsedMs = new Date(dateStr).getTime();
   if (Number.isNaN(parsedMs)) return '—';
-  const diff = Date.now() - parsedMs;
-  if (diff < 0) return 'Hace un momento';
+  const diff = nowMs - parsedMs;
+  if (diff < 0) return 'Hoy';
   const sec = Math.floor(diff / 1000);
   if (sec < 60) return `Hace ${sec} seg`;
   const min = Math.floor(sec / 60);

@@ -19,7 +19,7 @@ Every job board extends [`BaseAdapter`](../src/adapters/BaseAdapter.ts), which p
 - Per-vacancy streaming callback (`onVacancy`) so results reach SQLite and the UI immediately.
 
 Active adapters registered in `src/adapters/index.ts`:
-`computrabajo`, `elempleo`, `magneto`, `getonbrd`, `michaelpage`, `talent`, `google_jobs`.
+`computrabajo`, `elempleo`, `magneto`, `getonbrd`, `michaelpage`, `talent`, `ajg`, `linkedin`, `google_jobs`.
 
 ### 2. Core Pipeline (`src/core/`)
 - `normalizer.ts`: Converts raw adapter payloads into canonical `Vacancy` records with validated dates.

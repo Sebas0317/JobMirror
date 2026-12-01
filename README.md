@@ -22,10 +22,10 @@ Escanea múltiples portales en paralelo, transmite vacantes nuevas al navegador 
 Buscar trabajo en Colombia significa revisar 6 o 7 portales distintos todos los días, lidiar con ofertas repetidas y perder horas leyendo vacantes que no encajan con tu perfil. **JobMirror** convierte ese caos en un radar personal en vivo corriendo 100% en tu máquina:
 
 - **Streaming en tiempo real (SSE)**: Los adaptadores corren en paralelo y cada vacante nueva aparece al instante en el Dashboard (`GET /api/events`) con badge `NUEVA` — sin recargar la página ni esperar ciclos de horas.
-- **7 fuentes enfocadas en Colombia**: Computrabajo, Elempleo, Magneto365, Get on Board, Michael Page Colombia, Talent.com Colombia y Google Jobs Colombia (vía SerpApi, que además agrega LinkedIn, Indeed y portales corporativos).
-- **Motor de scoring y clasificación (0–100)**: Evalúa compatibilidad de skills (catálogo multi-rol de 43+ tecnologías), transferabilidad, crecimiento, valor estratégico y penalizaciones por brechas o desajuste de seniority.
+- **9 fuentes enfocadas en Colombia**: Computrabajo, Elempleo, Magneto365, Get on Board, Michael Page Colombia, Talent.com Colombia, Arthur J. Gallagher (AJG), LinkedIn (búsqueda pública sin login) y Google Jobs Colombia (vía SerpApi).
+- **Motor de scoring anti-falsos positivos (0–100)**: Evalúa compatibilidad de skills (catálogo multi-rol de 45+ tecnologías con factor de confianza por cantidad y especificidad), transferabilidad, crecimiento, valor estratégico y penalizaciones por brechas o desajuste de seniority.
 - **Recomendación accionable**: Clasifica cada vacante en `Directa`, `Transferible` o `Baja Relación` y recomienda `APLICAR`, `PREPARAR`, `REVISAR` o `IGNORAR`.
-- **Sincronización con tu CV en PDF**: Sube tu CV desde la web o déjalo en `cv/` y ejecuta `npm run cv:sync`; JobMirror extrae tu perfil y **re-calcula automáticamente el score** de todas las vacantes.
+- **Sincronización inteligente con tu CV en PDF**: Sube tu CV desde la web o déjalo en `cv/` y ejecuta `npm run cv:sync`; JobMirror infiere el nivel real (`4–9/10`) de cada skill según tu experiencia laboral, certificaciones y calificadores (*avanzado* / *básico*), te deja ajustarlo desde la UI y **re-calcula automáticamente el score** de todas las vacantes.
 - **Local-first y extensible**: Base de datos SQLite local (cero cuentas en la nube), CLI completa para terminal y arquitectura modular `BaseAdapter` para conectar nuevos portales en minutos.
 
 ---
@@ -40,6 +40,8 @@ Buscar trabajo en Colombia significa revisar 6 o 7 portales distintos todos los 
 | **Get on Board** (`getonbrd`) | API REST `v0` | Tech, Data, BI, Software y Remoto LATAM | Activa |
 | **Michael Page CO** (`michaelpage`) | HTML SSR | Roles profesionales, ingeniería y gerencia | Activa |
 | **Talent.com CO** (`talent`) | HTML SSR | Agregador multi-sector en Colombia | Activa |
+| **Arthur J. Gallagher** (`ajg`) | API JSON (iCIMS) | Portal corporativo directo de Gallagher Colombia | Activa |
+| **LinkedIn** (`linkedin`) | Public Guest HTML | Ofertas recientes Colombia sin login (`cooldown 25m`) | Activa |
 | **Google Jobs CO** (`google_jobs`) | SerpApi (`gl=co`) | Agrega LinkedIn, Indeed, Jooble y portales directos | Activa *(requiere `SERPAPI_API_KEY`)* |
 
 > **Control de cuota inteligente**: En el auto-escaneo en vivo (cada 5 min por defecto), las fuentes con `minIntervalMinutes` (como `google_jobs`, configurado a `180` min) respetan su enfriamiento automáticamente para no consumir créditos de más, y `BaseAdapter` omite re-descargar detalles de URLs ya guardadas en SQLite.
@@ -50,9 +52,9 @@ Buscar trabajo en Colombia significa revisar 6 o 7 portales distintos todos los 
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────┐
-│  7 Adapters en paralelo (BaseAdapter + retry + dedup knownUrls)      │
+│  9 Adapters en paralelo (BaseAdapter + retry + dedup knownUrls)      │
 │  Computrabajo · Elempleo · Magneto · GetOnBoard · MichaelPage ·      │
-│  Talent.com · Google Jobs (SerpApi)                                  │
+│  Talent.com · AJG (Gallagher) · LinkedIn Guest · Google Jobs SerpApi │
 └──────────────────────────────────┬───────────────────────────────────┘
                                    │ streaming por vacante (onVacancy)
                                    ▼
@@ -205,7 +207,7 @@ Cada vacante se puntúa contra tu perfil usando cuatro dimensiones configurables
 ```text
 JobMirror/
 ├── config/
-│   ├── sources.json           # Configuración y cooldowns de las 7 fuentes
+│   ├── sources.json           # Configuración y cooldowns de las 9 fuentes
 │   ├── match-rules.json       # Reglas de clasificación directa / transferible
 │   └── search-profile.json    # Perfil base de respaldo (sincronizable desde cv/)
 ├── cv/                        # Espacio privado para tu CV en PDF (ignorado en git)
@@ -216,21 +218,21 @@ JobMirror/
 │   ├── scoring.md             # Detalle del motor de scoring
 │   └── design/                # Notas históricas de diseño inicial
 ├── resources/
-│   └── skillSynonyms.json     # Diccionario multi-rol de 43+ skills y sinónimos
+│   └── skillSynonyms.json     # Diccionario multi-rol de 45+ skills y sinónimos
 ├── skills/
 │   └── jobmirror/
 │       ├── SKILL.md           # Agent Skill estándar (Claude Code, Cursor, Codex, Antigravity)
 │       └── references/        # Referencia CLI, config y API REST/SSE
 ├── src/
-│   ├── adapters/              # BaseAdapter + 7 scrapers/APIs de Colombia
-│   ├── cli/                   # Interfaz de terminal y renderizado ANSI
+│   ├── adapters/              # BaseAdapter + 9 scrapers/APIs de Colombia
+│   ├── cli/                   # Interfaz de terminal (--json + tablas ANSI)
 │   ├── config/                # Cargador de JSON y .env
-│   ├── core/                  # Pipeline paralelo, parser CV, scoring, riesgo
+│   ├── core/                  # Pipeline paralelo, parser CV inteligente, scoring, riesgo
 │   ├── db/                    # Esquema Prisma (SQLite) y singleton de cliente
 │   ├── models/                # Tipos de dominio (Profile, Vacancy)
 │   ├── scripts/               # syncCV.ts y createProfile.ts
 │   └── server.ts              # Express REST API + SSE (/api/events) + Live Scheduler
-├── tests/unit/                # 10 suites Jest + nock (19 tests)
+├── tests/unit/                # 10 suites Jest + nock (22+ tests)
 ├── web/                       # Frontend React 18 + Vite 5 + TypeScript estricto
 ├── biome.json                 # Configuración de linter Biome
 ├── .env.example               # Plantilla de variables de entorno
